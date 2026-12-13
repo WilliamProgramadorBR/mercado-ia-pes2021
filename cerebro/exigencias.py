@@ -29,7 +29,7 @@ def estado(d, s, ti):
     """O que está valendo no save: {'penalti': k, 'falta_longa': k, ..., 'capitao': k, 'camisa10': k | None}."""
     import carreira
     sq = s.squad(ti)
-    u = carreira.BLOCO_USUARIO
+    u = carreira.pos_bloco_usuario(d)
     out = {}
     for nome, off in COBRADOR.items():
         i = d[u + off]

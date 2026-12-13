@@ -1,7 +1,7 @@
 # Mercado IA — autor: William (https://github.com/WilliamProgramadorBR)
 """PLANO DE JOGO dos clubes no save da ML (12/10/2026, mapeado com o usuário: um ajuste por save + prints).
 
-Blocos de 600 B a partir de 0x133C50 (731 blocos). O u16 em +56 do bloco é o ÍNDICE DO TIME (o bloco costuma ser
+Blocos de 600 B a partir de 0x133C50 (731 blocos; GOGOSZ ULTIMATE 2027: 0x42A8F0, 1681 blocos — ver configurar). O u16 em +56 do bloco é o ÍNDICE DO TIME (o bloco costuma ser
 idx-1; o técnico do usuário usa os blocos 729/730 e as edições dele caem no 729). +64 = nome do técnico.
 Cada bloco tem 3 planos de jogo (+120, +280, +440); em cada plano, depois da formação (3 x 33 B):
   +99  estilo ofensivo     0 contra-ataque | 1 posse de bola            (confirmado)
@@ -39,8 +39,10 @@ def instrucoes(d, ti, o=None):
 
 
 def bloco_usuario(d):
-    """Bloco do plano de jogo do USUÁRIO: 729 (as edições dele caem nesse; o 730 tem o mesmo técnico)."""
-    o = BASE + 729 * TAM
+    """Bloco do plano de jogo do USUÁRIO: 729 (as edições dele caem nesse; o 730 tem o mesmo técnico).
+    12/12/2026: são sempre os 2 últimos blocos (1679/1680 no GOGOSZ ULTIMATE 2027)."""
+    configurar(d)
+    o = BASE + (N - 2) * TAM
     return o if d[o + 64:o + 96] == d[o + TAM + 64:o + TAM + 96] else None
 
 
@@ -62,11 +64,57 @@ def titulares(d, ti):
     """Posições no elenco (SaveML.squad) dos 11 primeiros da escalação gravada do time."""
     o = escalacao(d, ti)
     return [x for x in d[o:o + 11] if x != 0xFF] if o is not None else []
+import re
 import struct
 
 BASE = 0x133C50
 TAM = 600
 N = 731
+# 12/12/2026: o GOGOSZ ULTIMATE 2027 tem 1668 times (1680 vagas) e a tabela de blocos em outro lugar (0x42A8F0, 1681 blocos).
+# A posição e o tamanho agora vêm do próprio save (configurar); BASE/N acima ficam como o padrão do jogo original.
+# Em qualquer layout o bloco b tem o índice b+1 em +56 e os 2 últimos blocos são do técnico do usuário.
+MAX_TIMES = 1680          # limite para filtros de índice de time (súmulas, prêmios...): cobre os dois layouts
+_SEQ = re.compile(rb'\x01\x00(?=[\s\S]{598}\x02\x00[\s\S]{598}\x03\x00)')
+
+
+def _seq(d, base):
+    """Quantos blocos seguidos a partir de base têm o índice b+1 em +56 (0 se base não é o início da tabela)."""
+    if base < 0 or base + 3 * TAM > len(d):
+        return 0
+    b = 0
+    while base + b * TAM + 58 <= len(d) and struct.unpack_from('<H', d, base + b * TAM + 56)[0] == b + 1:
+        b += 1
+    return b
+
+
+def configurar(d):
+    """Acerta BASE/N para este save (barato quando já estão certos). Devolve True se achou a tabela."""
+    global BASE, N
+    try:   # caminho rápido: começo, fim e o bloco seguinte (sem índice) ainda batem
+        u = lambda b: struct.unpack_from('<H', d, BASE + b * TAM + 56)[0]   # noqa: E731
+        if u(0) == 1 and u(1) == 2 and u(N - 1) == N and u(N) != N + 1:
+            return True
+    except struct.error:
+        pass
+    for base in (BASE, 0x133C50):
+        n = _seq(d, base)
+        if n >= 700:
+            BASE, N = base, n
+            return True
+    ini = d.find(b'ARSENAL\x00')
+    for m in _SEQ.finditer(d, max(0, ini) + 56):
+        base = m.start() - 56
+        n = _seq(d, base)
+        if n >= 700:
+            BASE, N = base, n
+            return True
+    return False
+
+
+def n_times(d):
+    """Vagas da tabela de times (730 no jogo original, 1680 no GOGOSZ)."""
+    configurar(d)
+    return N - 1
 PLANOS = (120, 280, 440)
 CAMPOS = {'estilo_ofensivo': 99, 'saida_de_bola': 100, 'area_ataque': 101, 'posicionamento': 102,
           'estilo_defensivo': 103, 'contencao': 104, 'pressao': 105,
@@ -76,6 +124,7 @@ LIMITES = {'apoio': (1, 10), 'linha_defensiva': (1, 10), 'compactacao': (1, 10)}
 
 def bloco(d, ti):
     """Posição do bloco do time `ti` (pelo índice gravado em +56), ou None."""
+    configurar(d)
     for b in (ti - 1, ti) + tuple(range(N)):
         if 0 <= b < N and struct.unpack_from('<H', d, BASE + b * TAM + 56)[0] == ti:
             return BASE + b * TAM

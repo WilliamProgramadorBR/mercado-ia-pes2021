@@ -13,7 +13,7 @@ import collections
 
 import imprensa_db as db
 
-NAO_OFICIAL = set(range(100, 111)) | {56}
+NAO_OFICIAL = set(__import__('competicoes').NAO_OFICIAL)  # 12/12/2026: catálogo
 GRUPOS = (('GK', ('GK',), 1), ('RB', ('RB',), 1), ('CB', ('CB',), 2), ('LB', ('LB',), 1),
           ('MEI', ('DMF', 'CMF', 'AMF', 'LMF', 'RMF'), 3), ('ATA', ('LWF', 'RWF', 'SS', 'CF'), 3))
 MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro']

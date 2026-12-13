@@ -32,6 +32,23 @@ class MBI(ctypes.Structure):
 
 k32 = ctypes.WinDLL('kernel32', use_last_error=True)
 k32.OpenProcess.restype = wt.HANDLE
+
+
+def _open_process_guardado(acesso, herdar, pid, _real=k32.OpenProcess):
+    """12/12/2026: no GOGOSZ ULTIMATE, abrir o processo do jogo (de fora) faz o patch fechar o jogo (0xC0DE0014).
+    Todos os módulos abrem pelo M.k32.OpenProcess: aqui recusa como se fosse 'acesso negado' (erro 5), e cada módulo
+    já trata isso como "memória indisponível". Ver caminhos.memoria_externa_bloqueada()."""
+    try:
+        import caminhos
+        if caminhos.memoria_externa_bloqueada() and pid == pid_do_jogo():
+            ctypes.set_last_error(5)
+            return None
+    except ImportError:
+        pass
+    return _real(acesso, herdar, pid)
+
+
+k32.OpenProcess = _open_process_guardado
 k32.VirtualQueryEx.argtypes = [wt.HANDLE, ctypes.c_void_p, ctypes.POINTER(MBI), ctypes.c_size_t]
 k32.VirtualQueryEx.restype = ctypes.c_size_t
 k32.ReadProcessMemory.argtypes = [wt.HANDLE, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t,
@@ -39,13 +56,32 @@ k32.ReadProcessMemory.argtypes = [wt.HANDLE, ctypes.c_void_p, ctypes.c_void_p, c
 k32.CloseHandle.argtypes = [wt.HANDLE]
 
 
+class _PE32(ctypes.Structure):
+    _fields_ = [('dwSize', wt.DWORD), ('cntUsage', wt.DWORD), ('th32ProcessID', wt.DWORD),
+                ('th32DefaultHeapID', ctypes.c_void_p), ('th32ModuleID', wt.DWORD), ('cntThreads', wt.DWORD),
+                ('th32ParentProcessID', wt.DWORD), ('pcPriClassBase', ctypes.c_long), ('dwFlags', wt.DWORD),
+                ('szExeFile', ctypes.c_wchar * 260)]
+
+
 def pid_do_jogo(nome='PES2021.exe'):
-    r = subprocess.run(['tasklist', '/FI', f'IMAGENAME eq {nome}', '/FO', 'CSV', '/NH'],
-                       capture_output=True, text=True)
-    for linha in r.stdout.splitlines():
-        partes = [p.strip('"') for p in linha.split('","')]
-        if partes and partes[0].lower() == nome.lower():
-            return int(partes[1])
+    """12/12/2026: pela lista de processos do Windows (CreateToolhelp32Snapshot), sem abrir processo nenhum e sem
+    rodar o tasklist — a Central e o vigia chamavam o tasklist várias vezes por segundo (1 programa + 1 conhost a cada
+    chamada, com o jogo aberto)."""
+    _k = ctypes.windll.kernel32
+    _k.CreateToolhelp32Snapshot.restype = wt.HANDLE
+    h = _k.CreateToolhelp32Snapshot(0x00000002, 0)   # TH32CS_SNAPPROCESS
+    if not h or h == wt.HANDLE(-1).value:
+        return None
+    try:
+        e = _PE32()
+        e.dwSize = ctypes.sizeof(e)
+        ok = _k.Process32FirstW(h, ctypes.byref(e))
+        while ok:
+            if e.szExeFile.lower() == nome.lower():
+                return int(e.th32ProcessID)
+            ok = _k.Process32NextW(h, ctypes.byref(e))
+    finally:
+        _k.CloseHandle(h)
     return None
 
 
@@ -115,6 +151,10 @@ def foto(destino, log=print):
     """Grava a foto em `destino`. Devolve (n_fichas, endereço da região) ou levanta erro.
     Tenta primeiro a região onde a tabela estava da última vez (rápido); senão varre o processo."""
     import os
+    import caminhos
+    if caminhos.memoria_externa_bloqueada():   # 12/12/2026: GOGOSZ ULTIMATE — a foto é tirada por dentro do jogo
+        import ponte
+        return ponte.foto(destino, log)
     pid = pid_do_jogo()
     if not pid:
         raise RuntimeError('o jogo não está aberto')

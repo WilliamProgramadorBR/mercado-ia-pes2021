@@ -24,7 +24,7 @@ def primeira(s, padrao=None):
     if chave in _CACHE:
         return _CACHE[chave]
     elencos, i = [], 0
-    while i < 900:
+    while i < 2000:   # 12/12/2026: o GOGOSZ ULTIMATE 2027 tem 1668 times (seleções a partir de ~1450)
         try:
             nome = s.name(i)
         except Exception:  # noqa: BLE001
@@ -46,6 +46,6 @@ def primeira(s, padrao=None):
             achou = j
             break
     if achou is None:   # reserva: pelo nome, em vários idiomas
-        achou = next((x for x in (s.find_team(n) for n in NOMES) if x is not None), None)
+        achou = next((x for x in (s.find_team(n, 2000) for n in NOMES) if x is not None), None)
     _CACHE[chave] = achou if achou is not None else padrao
     return _CACHE[chave]

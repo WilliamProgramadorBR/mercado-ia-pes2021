@@ -16,11 +16,32 @@ NUMBERS = 662
 COUNT = 1058
 
 
+def _parece_time(d, a):
+    nome = bytes(d[a:a + 70]).split(b'\x00')[0]
+    if len(nome) < 2:
+        return False
+    try:
+        txt = nome.decode('utf-8')
+    except UnicodeDecodeError:
+        return False
+    return txt.isprintable() and 0 < struct.unpack_from('<H', d, a + COUNT)[0] <= 40
+
+
+def base_times(d):
+    """Início da tabela de times. 12/12/2026: no jogo original o 1º time é o ARSENAL (0x54); no GOGOSZ ULTIMATE 2027
+    há 12 times antes dele (Bundesliga austríaca) e a tabela tem 1680 — o índice nas súmulas/agenda/blocos conta a
+    partir do 1º time da tabela, não do Arsenal. Acha o Arsenal e volta enquanto o registro anterior for um time."""
+    a = d.index(b'ARSENAL\x00')
+    while a - STRIDE >= 0 and _parece_time(d, a - STRIDE):
+        a -= STRIDE
+    return a
+
+
 class SaveML:
     def __init__(self, path):
         self.path = path
         self.d = bytearray(open(path, 'rb').read())
-        self.base = self.d.index(b'ARSENAL\x00')  # 1º time da tabela
+        self.base = base_times(self.d)  # 1º time da tabela
 
     def team_addr(self, idx):
         return self.base + idx * STRIDE
@@ -41,7 +62,7 @@ class SaveML:
         a = self.team_addr(idx) + NUMBERS
         return list(struct.unpack_from('<40H', self.d, a))
 
-    def find_team(self, name, max_teams=800):
+    def find_team(self, name, max_teams=2000):   # 12/12/2026: 1668 times no GOGOSZ ULTIMATE 2027
         for i in range(max_teams):
             if self.name(i) == name:
                 return i
@@ -122,6 +143,13 @@ class SaveML:
         if getattr(self, '_lineup_base', None) is not None:
             return self._lineup_base
         d = self.d
+        # 12/12/2026: a lista do time ti fica no bloco seguinte ao do plano de jogo dele = tatica_save.BASE + ti*600.
+        # No GOGOSZ ULTIMATE 2027 (1680 vagas) as listas nem sempre terminam em 0xFF (elenco já na ordem da
+        # escalação: 0,1,2...39), então a busca antiga abaixo não as acha; ela fica só de reserva.
+        import tatica_save as T
+        if T.configurar(d):
+            self._lineup_base = T.BASE
+            return T.BASE
         start = self.base + 730 * STRIDE
         sample = [t for t in range(0, 40) if self.count(t) >= 11]
 
@@ -142,8 +170,10 @@ class SaveML:
 
     def lineup(self, idx):
         o = self.lineup_base() + idx * self.LINEUP_STRIDE
+        n = self.count(idx)
         out = []
-        while len(out) < 40 and self.d[o + len(out)] != 0xFF:
+        # 12/12/2026: para no 0xFF ou em índice fora do elenco (GOGOSZ: lista 0..39 sem 0xFF, elenco menor que 40)
+        while len(out) < 40 and self.d[o + len(out)] != 0xFF and self.d[o + len(out)] < n:
             out.append(self.d[o + len(out)])
         return out
 
@@ -171,7 +201,9 @@ class SaveML:
         a lista (40 bytes), cobradores, capitão em +49 e, em +0x40, o nome do técnico (UTF-8).
         """
         nm = manager_name.encode('utf-8') + b'\x00'
-        i = self.d.find(nm, self.lineup_base() + 730 * self.LINEUP_STRIDE)
+        import tatica_save as T
+        T.configurar(self.d)
+        i = self.d.find(nm, self.lineup_base() + (T.N - 2) * self.LINEUP_STRIDE)   # 12/12/2026: era 730 fixo
         if i < 0:
             raise RuntimeError('bloco do técnico não encontrado')
         return i - 0x40

@@ -10,6 +10,7 @@ Produz FATOS para as capas/programa (midia.py, tipo 'liga') e o painel "Rodada" 
 import collections
 
 from proximo_jogo import nome_comp  # noqa: E402  (nomes das competições num lugar só)
+import competicoes  # noqa: E402
 
 
 def CL_nome():
@@ -17,9 +18,13 @@ def CL_nome():
     return (C.get('curto') or 'CLUBE').upper()
 
 
-ANUAIS = {0x1D, 0xA3, 0x1F, 0x0A}   # Brasileirão A/B, Copa do Brasil, Libertadores: temporada de janeiro a dezembro
-CANON = {4: 3, 6: 5, 16: 15, 10: 9}   # fase de grupos + mata-mata = uma competição só (Champions, Europa League, AFC, Libertadores)
-NAO_LIGA = set(range(100, 111)) | {56}   # amistosos/torneios de pré-temporada (103..108 vistos) e seleções   # Champions: fase de grupos = 3, mata-mata = 4 (marcador 0x40) -> uma competição só na Central
+ANUAIS = set(competicoes.ANUAIS)   # 12/12/2026: catálogo (Brasil inteiro, estaduais, CONMEBOL...): janeiro a dezembro
+# fase de grupos + mata-mata = uma competição só (Champions, Europa League, AFC, Libertadores); 12/12/2026: também as
+# fases com id próprio do GOGOSZ (Carioca 223..226, Série D, Copa do Brasil 243..246...) viram uma competição só
+CANON = {4: 3, 6: 5, 16: 15, 10: 9}
+CANON.update({i: competicoes.grupo(i) for i in competicoes.CATALOGO
+              if competicoes.grupo(i) != i and i not in CANON and competicoes.grupo(i) not in (2, 5, 8, 15)})
+NAO_LIGA = set(competicoes.NAO_OFICIAL)   # amistosos/torneios de pré-temporada (103..108 vistos) e seleções   # Champions: fase de grupos = 3, mata-mata = 4 (marcador 0x40) -> uma competição só na Central
 
 
 def _temporada_ini(hoje, liga):

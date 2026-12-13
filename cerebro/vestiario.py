@@ -129,7 +129,7 @@ def analisar(d, snap=SNAP, extra=None):
     """extra: {(reg, id): [(delta_moral, motivo), ...]} — efeitos que vêm de fora (ex.: polêmica na mídia)."""
     extra = extra or {}
     s = SaveML.__new__(SaveML)
-    s.path, s.d, s.base = None, bytearray(d), d.index(b'ARSENAL\x00')
+    s.path, s.d, s.base = None, bytearray(d), __import__('save_ml').base_times(d)
     import carreira
     ti = carreira.indice_do_usuario(d)
     if ti is None:

@@ -16,8 +16,12 @@ definir(r) guarda o resultado da reunião atual; destaques/historia/rodada_mes/m
 import collections
 import datetime as dt
 
-NAO_LIGA = set(range(100, 111)) | set(range(34, 47)) | {56}   # amistosos/pré-temporada e torneios de seleções
-ANUAIS = {0x1D, 0xA3, 0x1F, 8, 9, 0x0A, 30, 52, 55, 59, 67, 68}   # Brasil, Libertadores, Argentina, Japão, Chile
+import competicoes
+
+# 12/12/2026: do catálogo (competicoes.py). Amistosos/pré-temporada e seleções; calendário de janeiro a dezembro
+# (Brasil inteiro, estaduais incluídos, CONMEBOL, Argentina, Uruguai, Chile, Colômbia, Peru, Japão, China).
+NAO_LIGA = set(competicoes.NAO_LIGA)
+ANUAIS = set(competicoes.ANUAIS)
 
 ATUAL = {'liga': None, 'ini': None, 'hoje': None}
 
@@ -29,7 +33,10 @@ def _d(a, b):
 def liga(todas, ti, agenda=()):
     """Código da liga do clube, ou None."""
     jogos = list(todas or []) + list(agenda or [])
-    meus = {p['comp'] for p in jogos if ti in (p['time1'], p['time2']) and p['comp'] not in NAO_LIGA}
+    # 12/12/2026: estadual (Carioca, Paulista...), copa e continental nunca são "a liga" — no começo do ano o clube
+    # brasileiro só joga o estadual, e ele viraria a liga da temporada inteira
+    meus = {p['comp'] for p in jogos if ti in (p['time1'], p['time2']) and p['comp'] not in NAO_LIGA
+            and competicoes.pode_ser_liga(p['comp'])}
     if not meus:
         return None
     times, n = collections.defaultdict(set), collections.Counter()

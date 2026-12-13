@@ -290,7 +290,7 @@ def contexto(M, fase):
         if js:
             c.update(perigo=js[0]['nome'], perigo_gols=js[0]['gols'])
             cats.add('perigo')
-    oficiais = [p for p in M.get('jogos') or [] if tuple(p['data']) >= tuple(M['ini']) and not (100 <= p['comp'] <= 110 or p['comp'] == 56)]
+    oficiais = [p for p in M.get('jogos') or [] if tuple(p['data']) >= tuple(M['ini']) and p['comp'] not in __import__('competicoes').NAO_OFICIAL]
     if not oficiais:
         cats.add('pre_temporada')
     eu, tab = M.get('eu'), M.get('tab') or []
@@ -434,6 +434,11 @@ def contexto(M, fase):
         redes_vivas.contexto(M, fase, c, cats)
     except Exception as e:  # noqa: BLE001
         print(f'aviso: redes vivas (contexto): {type(e).__name__}: {e}')
+    try:   # 23/10/2026: fase e temperatura da temporada (cenarios_temporada.py)
+        import cenarios_temporada
+        cenarios_temporada.contexto_redes(M, fase, c, cats)
+    except Exception as e:  # noqa: BLE001
+        print(f'aviso: fase da temporada (contexto): {type(e).__name__}: {e}')
     return c, cats
 
 
@@ -481,7 +486,8 @@ def respostas(tom, autor, c, rnd, curtidas, cat=None):
     banco = list(RESPOSTAS.get(tom) or RESPOSTAS['neu'])
     try:
         import redes_vivas
-        proprio = redes_vivas.RESP_CAT.get(cat or '', [])
+        import cenarios_temporada
+        proprio = redes_vivas.RESP_CAT.get(cat or '', []) or cenarios_temporada.respostas_cat(cat)
         # post do clube, de jogador ou boletim médico: só comentários do assunto ("Discordo, mas respeito" não cabe)
         banco = list(proprio) if cat in ('oficial', 'jogador', 'lesao', 'volta') and proprio else banco + proprio * 2
     except Exception:  # noqa: BLE001
@@ -528,3 +534,9 @@ try:   # 12/10/2026: modelos do momento (redes_vivas.py)
     PESO_CAT.update(_rv.PESO)
 except Exception as _e:  # noqa: BLE001
     print('aviso: redes vivas não carregadas:', _e)
+try:   # 23/10/2026: posts por fase da temporada (cenarios_temporada.py)
+    import cenarios_temporada as _ct
+    M_ += _ct.POSTS
+    PESO_CAT.update(_ct.PESO)
+except Exception as _e:  # noqa: BLE001
+    print('aviso: posts da fase da temporada não carregados:', _e)

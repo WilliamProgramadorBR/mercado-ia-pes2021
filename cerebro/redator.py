@@ -195,6 +195,7 @@ Regras OBRIGATÓRIAS:
 - Título com no máximo 80 caracteres; linha fina com no máximo 160; parágrafos com no máximo 520 caracteres.
 - Devolva SOMENTE o JSON: {{"materias": [{{"id": ..., "titulo": ..., "linha_fina": ..., "paragrafos": [...]}}]}}.
 Clube do usuário: {clube}
+{momento}
 
 JSON:
 {dados}"""
@@ -213,15 +214,16 @@ def _troca_livre(orig, novo, lim):
     return novo if novo and len(novo) <= lim and _fiel_conj(orig, novo) else orig
 
 
-def reescrever_materias(materias, clube='', log=print):
-    """Reescreve as matérias no lugar (uma chamada para todas). Marca m['ia'] = True nas que mudaram."""
+def reescrever_materias(materias, clube='', log=print, momento=''):
+    """Reescreve as matérias no lugar (uma chamada para todas). Marca m['ia'] = True nas que mudaram.
+    `momento`: fase e temperatura da temporada (fase_temporada.tom_ia), para o tom do texto (23/10/2026)."""
     cfg = config()
     if not cfg or not materias:
         return False
     orig = {'materias': [{'id': i, 'estilo': m.get('estilo') or ESTILOS.get(m['frente'], ''), 'titulo': m['titulo'],   # 12/10: estilo do veículo
                           'linha_fina': m.get('linha_fina') or '', 'paragrafos': list(m['corpo'])}
                          for i, m in enumerate(materias)]}
-    chave = 'mat|' + hashlib.sha1(json.dumps(orig, ensure_ascii=False, sort_keys=True).encode('utf-8')).hexdigest()
+    chave = 'mat|' + hashlib.sha1(json.dumps([orig, momento], ensure_ascii=False, sort_keys=True).encode('utf-8')).hexdigest()
     try:
         with open(CACHE, encoding='utf-8') as f:
             cache = json.load(f)
@@ -229,7 +231,7 @@ def reescrever_materias(materias, clube='', log=print):
         cache = {}
     novo = cache.get(chave)
     if not novo:
-        texto = PROMPT_MATERIAS.format(clube=clube, dados=json.dumps(orig, ensure_ascii=False, indent=1))
+        texto = PROMPT_MATERIAS.format(clube=clube, momento=momento, dados=json.dumps(orig, ensure_ascii=False, indent=1))
         try:
             try:
                 novo = json.loads(PROVEDORES[cfg['provedor']](cfg, texto))
@@ -273,16 +275,22 @@ Regras OBRIGATÓRIAS:
 - Cada número mantém o SIGNIFICADO original (probabilidade continua probabilidade de vitória/empate/derrota; nota é nota).
 - Não invente fatos (lesões, gols, cartões, transferências, declarações de jogadores).
 - Zoeira e cobrança são bem-vindas, mas sem ofensa pessoal, preconceito ou palavrão.
-- Português do BRASIL coloquial de TV esportiva. Falas com no máximo 300 caracteres; posts com no máximo 220 (pode usar emoji e gíria).
+- Português do BRASIL coloquial de TV esportiva. Falas com no máximo 300 caracteres; posts com no máximo 220 e
+  comentários (tipo "comentario", resposta ao post de mesmo "post") com no máximo 140 (pode usar emoji e gíria).
+- Escreva no tom do momento da temporada indicado abaixo.
 - Devolva SOMENTE o JSON: {{"itens": [{{"id": ..., "texto": ...}}]}}.
 Clube em foco: {clube}
+{momento}
 
 JSON:
 {dados}"""
 
 
-def reescrever_falas(ep, clube='', log=print):
-    """Reescreve as falas do programa e os posts no lugar (uma chamada). True se a IA trocou algum texto."""
+def reescrever_falas(ep, clube='', log=print, momento=''):
+    """Reescreve as falas do programa, os posts e os comentários no lugar (uma chamada). True se a IA trocou algum texto.
+    `momento`: fase e temperatura da temporada (fase_temporada.tom_ia), 23/10/2026.
+    Posts criados do zero pela IA foram testados e descartados (23/10/2026): mesmo com a trava de números ela inventou
+    o placar de um jogo que ainda não aconteceu ("3 x 0" do placar provável). Só reescrita, sempre a partir do original."""
     cfg = config()
     if not cfg:
         return False
@@ -294,12 +302,16 @@ def reescrever_falas(ep, clube='', log=print):
             itens.append({'id': len(itens), 'quem': bnm.PESSOAS[f['quem']][0], 'tipo': 'fala', 'pauta': b['titulo'], 'texto': f['texto']})
             alvos.append((f, 320))
     for p in ep['posts']:
-        itens.append({'id': len(itens), 'quem': p['autor'], 'tipo': 'post', 'texto': p['texto']})
+        ip = len(itens)
+        itens.append({'id': ip, 'quem': p['autor'], 'tipo': 'post', 'texto': p['texto']})
         alvos.append((p, 240))
+        for c in p.get('respostas') or []:   # 23/10/2026: os comentários também
+            itens.append({'id': len(itens), 'quem': c['autor'], 'tipo': 'comentario', 'post': ip, 'texto': c['texto']})
+            alvos.append((c, 160))
     pessoas = '\n'.join(f'- {bnm.PESSOAS[q][0]}: {e}' for q, e in bnm.ESTILO_PESSOA.items()) + \
         '\n- posts (@perfis): torcedor apaixonado, perfil de zoeira, perfil de números, setorista, perfil de mercado'
     orig = {'itens': itens}
-    chave = 'bnm|' + hashlib.sha1(json.dumps(orig, ensure_ascii=False, sort_keys=True).encode('utf-8')).hexdigest()
+    chave = 'bnm2|' + hashlib.sha1(json.dumps([orig, momento], ensure_ascii=False, sort_keys=True).encode('utf-8')).hexdigest()
     try:
         with open(CACHE, encoding='utf-8') as f:
             cache = json.load(f)
@@ -307,7 +319,8 @@ def reescrever_falas(ep, clube='', log=print):
         cache = {}
     novo = cache.get(chave)
     if not novo:
-        texto = PROMPT_FALAS.format(pessoas=pessoas, clube=clube, dados=json.dumps(orig, ensure_ascii=False, indent=1))
+        texto = PROMPT_FALAS.format(pessoas=pessoas, clube=clube, momento=momento,
+                                    dados=json.dumps(orig, ensure_ascii=False, indent=1))
         try:
             try:
                 novo = json.loads(PROVEDORES[cfg['provedor']](cfg, texto))

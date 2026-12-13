@@ -19,6 +19,7 @@ usuário (celular, calendário, coletiva) esperava a vez: uma requisição de 0,
      passam pelas conferências de sempre — resultado idêntico ao do laço antigo (conferido na memória e no save:
      10.089 e 10.087 jogos iguais), ~7,5x mais rápido.
 """
+import collections
 import json
 import os
 import re
@@ -29,6 +30,8 @@ import zlib
 import liga_save as LS
 import memoria as M
 import partidas_save as ps
+from competicoes import comp_de, fase_de
+from tatica_save import MAX_TIMES   # 12/12/2026: 1680 vagas no GOGOSZ ULTIMATE 2027 (730 no jogo original)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HIST = os.path.join(HERE, 'historico')
@@ -97,10 +100,10 @@ def _jogos_da_regiao(x):
                 continue
             t1, t2 = struct.unpack_from('<II', x, o + 20)
             t1, t2 = t1 & 0x3FFF, t2 & 0x3FFF
-            if t1 >= 730 or t2 >= 730 or t1 == t2:
+            if t1 >= MAX_TIMES or t2 >= MAX_TIMES or t1 == t2:
                 continue
             y, m, dd = struct.unpack_from('<HBB', x, o + 8)
-            out.append({'data': (y, m, dd), 'comp': x[o + 4], 'rodada': x[o + 6], 'jogado': bool(f & 0x40), 'flag': f,
+            out.append({'data': (y, m, dd), 'comp': comp_de(x, o), 'fase': fase_de(x, o), 'rodada': x[o + 6], 'jogado': bool(f & 0x40), 'flag': f,
                         'time1': t1, 'time2': t2, 'gols1': x[o + 28], 'gols2': x[o + 31], '_x': x, '_o': o})
     return out
 
@@ -179,14 +182,22 @@ def _jogos_cache(b, s, x):
     return j
 
 
-def tabela(h, ti, times):
-    """Classificação atual da liga (mesmo formato do save), achada na memória e guardada em cache."""
+def tabela(h, ti, times, valida=None):
+    """Classificação atual da liga (mesmo formato do save), achada na memória e guardada em cache.
+    `valida(t)`: 23/10/2026 — na virada a memória tem a tabela FINAL da temporada passada e a da nova; a do cache
+    (achada em agosto) era a velha (Man Utd "3º, 68 pontos, 37 jogos" depois da 1ª rodada). Tabela que não passa
+    em `valida` é descartada e a busca continua."""
+    global _TAB_FALHOU
+    ok = valida or (lambda t: True)
     if _cache['tabela']:
         b, s = _cache['tabela']
         x = M.ler(h, b, s)
         t = LS.tabela(x, ti, ini=0, times=times) if x else []
-        if t:
+        if t and ok(t):
             return t
+        _cache['tabela'] = None
+    if time.time() - _TAB_FALHOU < 600:   # a busca na memória inteira leva minutos: no máximo uma a cada 10 min
+        return []
     for b, s in _ordenadas(h):
         if s > 32 * 2**20:
             continue
@@ -194,10 +205,46 @@ def tabela(h, ti, times):
         if not x:
             continue
         t = LS.tabela(x, ti, ini=0, times=times)
-        if t and len(t) >= 10:
+        if t and len(t) >= 10 and ok(t):
             _cache['tabela'] = (b, s)
             return t
+    _TAB_FALHOU = time.time()
     return []
+
+
+_TAB_FALHOU = 0.0
+
+
+def _tabela_dos_jogos(jogados, comp, ini, times):
+    """Classificação calculada pelos jogos de liga desta temporada (quando a memória só tem a tabela velha)."""
+    t = {x: {'time': x, 'pts': 0, 'v': 0, 'e': 0, 'd': 0, 'gp': 0, 'gc': 0} for x in times or ()}
+    for j in jogados:
+        if j['comp'] != comp or tuple(j['data']) < ini:
+            continue
+        for a, b, ga, gb in ((j['time1'], j['time2'], j['gols1'], j['gols2']), (j['time2'], j['time1'], j['gols2'], j['gols1'])):
+            x = t.setdefault(a, {'time': a, 'pts': 0, 'v': 0, 'e': 0, 'd': 0, 'gp': 0, 'gc': 0})
+            x['gp'] += ga
+            x['gc'] += gb
+            r = 'v' if ga > gb else 'e' if ga == gb else 'd'
+            x[r] += 1
+            x['pts'] += {'v': 3, 'e': 1, 'd': 0}[r]
+    out = sorted(t.values(), key=lambda x: (-x['pts'], -(x['gp'] - x['gc']), -x['gp']))
+    for i, x in enumerate(out):
+        x['pos'] = i + 1
+    return out if len(out) >= 10 else []
+
+
+def _valida_temporada(jogados, comp, ini):
+    """Confere a tabela com os jogos de liga desta temporada: ninguém pode ter mais jogos na tabela do que jogou."""
+    n = collections.Counter()
+    for j in jogados:
+        if j['comp'] == comp and tuple(j['data']) >= ini:
+            n[j['time1']] += 1
+            n[j['time2']] += 1
+    if not n:
+        return lambda t: False
+    teto = max(n.values()) + 1   # folga de 1 (jogo do dia ainda não lido)
+    return lambda t: max(x['v'] + x['e'] + x['d'] for x in t) <= teto
 
 
 def financas(h, referencia):
@@ -292,13 +339,16 @@ def ciclo(slot, aux, referencia_orcamento=None):
         prox = next((j for j in sorted(js, key=lambda j: j['data']) if not j['jogado'] and ti in (j['time1'], j['time2'])
                      and (not hoje or j['data'] >= hoje)), None)
         times_liga = {t for j in js if j['comp'] == comp for t in (j['time1'], j['time2'])} if comp is not None else None
-        tab = tabela(h, ti, times_liga)
-        liga_res = sorted((j for j in jogados if j['comp'] == comp), key=lambda j: (j['data'], j['rodada']))[-10:] \
-            if comp is not None else []
+        ini = (hoje[0] if hoje[1] >= 7 else hoje[0] - 1, 7, 1) if hoje else None
+        valida = _valida_temporada(jogados, comp, ini) if ini and comp is not None else None
+        tab = tabela(h, ti, times_liga, valida)
+        if not tab and valida is not None:   # 23/10/2026: a memória só tem a tabela velha: calcula pelos jogos
+            tab = _tabela_dos_jogos(jogados, comp, ini, times_liga)
+        liga_res = sorted((j for j in jogados if j['comp'] == comp and (not ini or tuple(j['data']) >= ini)),
+                          key=lambda j: (j['data'], j['rodada']))[-10:] if comp is not None else []
         # 12/10/2026: na virada, a memória ainda guarda a tabela FINAL da temporada passada (114 pontos em agosto).
         # Se a liga ainda não teve jogo nesta temporada, não há tabela: a imprensa não pode falar de pontos que não existem.
         if hoje and comp is not None:
-            ini = (hoje[0] if hoje[1] >= 7 else hoje[0] - 1, 7, 1)
             if not any(j['comp'] == comp and tuple(j['data']) >= ini for j in jogados):
                 tab, liga_res = [], []
         fin = financas(h, referencia_orcamento)

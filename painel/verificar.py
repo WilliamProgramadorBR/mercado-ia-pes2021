@@ -122,6 +122,19 @@ def instalar_modulo(jogo):
         _backup(destino)
         shutil.copy2(origem, destino)
         feito.append('MercadoIA.lua copiado para modules')
+    # 12/12/2026: a PONTE NO JOGO (MercadoPonte.dll), que o MercadoIA.lua 1.5 carrega (GOGOSZ ULTIMATE: o Mercado IA
+    # não pode abrir o processo do jogo de fora). Com o jogo aberto a DLL fica presa: avisa e segue.
+    dll = os.path.join(os.path.dirname(origem), 'MercadoIA', 'MercadoPonte.dll')
+    if os.path.isfile(dll):
+        pasta_dll = os.path.join(mods, 'MercadoIA')
+        os.makedirs(pasta_dll, exist_ok=True)
+        alvo = os.path.join(pasta_dll, 'MercadoPonte.dll')
+        if not os.path.isfile(alvo) or open(alvo, 'rb').read() != open(dll, 'rb').read():
+            try:
+                shutil.copy2(dll, alvo)
+                feito.append('MercadoPonte.dll copiada para modules\\MercadoIA')
+            except PermissionError:
+                feito.append('MercadoPonte.dll NÃO copiada: feche o jogo e instale de novo')
     txt = ler_sider(jogo)
     if txt is None:
         raise FileNotFoundError('sider.ini não encontrado na pasta do jogo: instale o Sider primeiro')
@@ -248,6 +261,16 @@ def tudo(cfg=None):
     out.append(Item('jogo', 'Pasta do PES 2021', 'ok' if ver in (None, EXE_VALIDADO) else 'aviso',
                     f'{jogo} — PES2021.exe {ver or "?"}' + ('' if ver in (None, EXE_VALIDADO) else
                                                          f' (os endereços de memória foram mapeados no {EXE_VALIDADO})')))
+    try:   # 12/12/2026: GOGOSZ ULTIMATE fecha o jogo se um programa de fora ler a memória (0xC0DE0014)
+        sys.path.insert(0, base.CEREBRO)
+        import caminhos as _cam
+        if _cam.memoria_externa_bloqueada():
+            out.append(Item('memoria', 'Memória do jogo (técnico da IA, ao vivo)', 'aviso' if not _cam.admin() else 'erro',
+                            ('o GOGOSZ ULTIMATE fecha o jogo se outro programa ler a memória dele: técnico da IA, foto da '
+                             'memória, IA adversária e ao vivo ficam desligados por enquanto (o resto funciona pelo save)')
+                            + ('' if not _cam.admin() else ' — e o Painel está como ADMINISTRADOR: feche e abra sem elevar')))
+    except Exception:  # noqa: BLE001
+        pass
     dll = os.path.join(jogo, 'sider.dll')
     txt = ler_sider(jogo)
     if not os.path.isfile(dll) or txt is None:

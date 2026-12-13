@@ -43,7 +43,7 @@ def main():
     dat = os.path.join(work, 'dec', 'data.dat')
     d = open(dat, 'rb').read()
     s = SaveML.__new__(SaveML)
-    s.path, s.d, s.base = None, bytearray(d), d.index(b'ARSENAL' + bytes(1))
+    s.path, s.d, s.base = None, bytearray(d), __import__('save_ml').base_times(d)
     ti = s.find_team(TIME)
     antes = F.ler(d, ti)
     print('antes :', antes)

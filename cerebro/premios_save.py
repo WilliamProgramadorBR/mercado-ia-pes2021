@@ -14,6 +14,8 @@ Também: PRÊMIOS POR COMPETIÇÃO (blocos de 6268 B): cabeçalho ..., u32 códi
 """
 import struct
 
+from tatica_save import MAX_TIMES   # 12/12/2026: 1680 vagas no GOGOSZ ULTIMATE 2027 (730 no jogo original)
+
 PASSO = 0x17D8
 CATEGORIAS = {0: 'mundo', 1: 'europa', 2: 'america_sul', 3: 'asia'}
 NOMES = {'mundo': 'Melhor jogador do mundo', 'europa': 'Melhor jogador da Europa',
@@ -22,7 +24,7 @@ NOMES = {'mundo': 'Melhor jogador do mundo', 'europa': 'Melhor jogador da Europa
 
 def _registro(d, o):
     reg, pid, clube, votos = struct.unpack_from('<IIII', d, o)
-    if reg in (0, 0xFFFF, 0xFFFFFFFF) or (clube & 0x3FFF) >= 730 or not 0 < votos < 100000:
+    if reg in (0, 0xFFFF, 0xFFFFFFFF) or (clube & 0x3FFF) >= MAX_TIMES or not 0 < votos < 100000:
         return None
     return {'reg': reg, 'pid': pid, 'clube': clube & 0x3FFF, 'votos': votos}
 
@@ -132,7 +134,7 @@ def _reg20(d, o, chaves):
     """Registro de 20 B dos prêmios por competição e do Time do mês: u32 registro, u32 id, u32 código do clube,
     u32 (valor << 16) | ano, u32 tipo. 12/10/2026: a 1ª leitura começava 12 bytes antes (clube do jogador anterior)."""
     reg, pid, clube, va, tp = struct.unpack_from('<IIIII', d, o)
-    if (reg, pid) not in chaves or not 2015 <= (va & 0xFFFF) <= 2060 or tp > 20 or (clube & 0x3FFF) >= 730:
+    if (reg, pid) not in chaves or not 2015 <= (va & 0xFFFF) <= 2060 or tp > 20 or (clube & 0x3FFF) >= MAX_TIMES:
         return None
     return {'tipo': tp, 'valor': va >> 16, 'ano': va & 0xFFFF, 'reg': reg, 'pid': pid, 'clube': clube & 0x3FFF}
 

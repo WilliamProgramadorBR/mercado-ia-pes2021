@@ -28,7 +28,7 @@ f = max(glob.glob(os.path.join(CER, '..', 'save_work', 'vestiario_*', 'dec', 'da
 d = open(f, 'rb').read()
 s = SaveML.__new__(SaveML)
 s.path, s.d, s.base = None, bytearray(d), d.index(b'ARSENAL\x00')
-P = dados.load_players(os.path.join(CER, '..', '..', 'eFootball PES 2021', 'mercado_snap.bin'))
+P = dados.load_players(os.path.join(CER, '..', '..', 'GOGOSZ ULTIMATE 2027', 'mercado_snap.bin'))
 mu = s.find_team('MANCHESTER UNITED')
 J = [p for p in ps.todas(d) if tuple(p['data']) >= ini and p['time1'] < 625 and p['time2'] < 625
      and mu not in (p['time1'], p['time2']) and p['comp'] not in range(100, 111)]

@@ -53,6 +53,8 @@ DEFAULT_CONFIG = {
     'semente': None,                  # None = cada janela é diferente
     'encaixe_plano': False,           # 12/10/2026: bônus de encaixe no plano de jogo do comprador (encaixe_plano.py);
                                       # liga depois do usuário aprovar o comparativo (comparar_mercado.py)
+    'mercado_modo': 'memoria',        # 23/10/2026: "memoria" = escreve na tabela da carreira dentro do jogo (o jogo grava
+                                      # no próximo save; nada se perde, sem recarregar na hora); "save" = troca o arquivo
 }
 
 
@@ -158,6 +160,14 @@ def main():
     if win_kind == 'fora' and cfg.get('bloquear_fora_da_janela', True):
         return finish_without_moves(f'Fora da janela de transferências ({date[2]:02d}/{date[1]:02d}): nada feito.'
                                     if date else 'Data da carreira não encontrada: nada feito.', log, stamp, ensaio)
+    if win_key:
+        try:   # 22/10/2026: negócios desta janela que o jogo gravou por cima voltam para o limite (mercado_fluxo)
+            import mercado_fluxo
+            with open(data_path, 'rb') as f:
+                if mercado_fluxo.reconciliar(f.read(), career_key, win_key, log=say, gravar=not ensaio):
+                    ledger = janela.load() if not ensaio else ledger
+        except Exception as e:  # noqa: BLE001
+            say(f'aviso: conferência da janela no save não feita: {e}')
     entry = janela.get(ledger, career_key, win_key) if win_key else {'total': 0, 'chegadas': {}, 'saidas': {}, 'rodadas': 0}
     cap = cfg.get(f'limite_janela_{win_kind}', 40)
     remaining = cap - entry['total']
@@ -225,10 +235,28 @@ def main():
             say(f'  pulado ({e}): {m.jogador}')
             continue
         applied.append((m, shirt))
-    say(f'aplicadas no save: {len(applied)}')
+    say(f'conferidas na cópia do save: {len(applied)}')
 
-    # 6) criptografa, confere e substitui
-    if applied and not ensaio:
+    # 6a) 23/10/2026: MODO MEMÓRIA (padrão) — escreve na tabela de clubes da carreira dentro do jogo
+    #     (mercado_memoria.py); o próprio jogo grava no próximo save. Sem o jogo aberto / tabela não achada: usa o save.
+    onde = None
+    if applied and not ensaio and cfg.get('mercado_modo', 'memoria') == 'memoria':
+        import mercado_memoria
+        with open(data_path, 'rb') as f:
+            original = f.read()   # o data.dat ainda é o save ORIGINAL (save.save() só roda no modo save)
+        feitos = mercado_memoria.aplicar([m for m, _ in applied], original, log=say)
+        if feitos is None:
+            say('mercado na memória indisponível: gravando no arquivo do save (será preciso recarregar a carreira)')
+        else:
+            applied, onde = feitos, 'memoria'
+            say(f'aplicadas na memória: {len(applied)}')
+            if applied:
+                say('MEMÓRIA ATUALIZADA (mercado): o jogo grava no próximo save; as transferências aparecem quando a '
+                    'carreira for carregada de novo.')
+
+    # 6b) modo save: criptografa, confere e substitui
+    if applied and not ensaio and onde is None:
+        say(f'aplicadas no save: {len(applied)}')
         save.save()
         out_enc = os.path.join(work, 'novo')
         run([ENCRYPT, os.path.join(work, 'dec'), out_enc])
@@ -237,6 +265,10 @@ def main():
             raise RuntimeError('conferência de ida e volta falhou; save NÃO foi alterado')
         troca_save.substituir(ml_path, out_enc, enc_in)   # confere byte a byte + troca atômica
         say('SAVE ATUALIZADO. Carregue a carreira no jogo.')
+        onde = 'save'
+
+    # 6c) registros (os dois modos): janela, rodada (Painel + conferência no save seguinte), imprensa, memória dos clubes
+    if applied and onde:
         if win_key:
             janela.record(entry, [(m.de, m.para) for m, _ in applied])
             janela.save(ledger)
@@ -245,7 +277,7 @@ def main():
             mercado_fluxo.registrar_rodada({
                 'stamp': stamp, 'save': os.path.basename(ml_path), 'carreira': career_key, 'janela': win_key,
                 'data_jogo': list(date) if date else None, 'uso': entry['total'], 'limite': cap,
-                'quando': dt.datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+                'quando': dt.datetime.now().strftime('%Y-%m-%d %H:%M:%S'), 'modo': onde,
                 'negocios': [{'jogador': m.jogador.strip(), 'reg': m.reg, 'pid': m.pid, 'src': m.src_idx, 'dst': m.dst_idx,
                               'de': m.de, 'para': m.para, 'idade': m.idade, 'pos': m.pos, 'estilo': m.estilo, 'nota': m.nota,
                               'valor': m.valor, 'motivo': m.motivo, 'perfil': m.perfil, 'camisa': shirt} for m, shirt in applied]})
@@ -264,8 +296,8 @@ def main():
             memoria_clubes.save(memory_data)
             say('memória esportiva e econômica dos clubes atualizada')
         except OSError as e:
-            # O save já foi validado e aplicado; uma falha no histórico não deve fingir que ele não mudou.
-            say(f'AVISO: save atualizado, mas a memória dos clubes não pôde ser gravada: {e}')
+            # A transferência já foi aplicada; uma falha no histórico não deve fingir que ela não aconteceu.
+            say(f'AVISO: transferências aplicadas, mas a memória dos clubes não pôde ser gravada: {e}')
     elif ensaio:
         say('modo ensaio: save NÃO foi alterado')
 

@@ -472,6 +472,9 @@ def texto(f, r, car):
         return m['texto'] + (f' São {m["temporadas"]} temporadas com a camisa do {CL["curto"]} desde o início dos registros.' if m['tipo'] == 'marco' else '')
     if t == 'pre':
         return f'A meta da diretoria para a temporada: {((f.get("meta") or {}).get("liga_texto") or "brigar no topo").lower()}. O elenco se reapresenta e os amistosos dão o ritmo.'
+    if t == 'fase':   # 23/10/2026: fase da temporada (cenarios_temporada.py)
+        import cenarios_temporada
+        return cenarios_temporada.texto(f)
     return ''
 
 

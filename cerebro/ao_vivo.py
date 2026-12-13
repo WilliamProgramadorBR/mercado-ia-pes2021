@@ -40,7 +40,10 @@ def abrir(escrita=False):
         acesso |= PROCESS_VM_WRITE | PROCESS_VM_OPERATION
     h = M.k32.OpenProcess(acesso, False, pid)
     if not h:
-        raise RuntimeError(f'não consegui abrir o processo do jogo (erro {ctypes.get_last_error()})')
+        err = ctypes.get_last_error()
+        if err == 5:   # 12/12/2026: jogo elevado (GOGOSZ ULTIMATE LAUNCHER) e nós não
+            raise RuntimeError(__import__('caminhos').AVISO_ADMIN)
+        raise RuntimeError(f'não consegui abrir o processo do jogo (erro {err})')
     return h
 
 

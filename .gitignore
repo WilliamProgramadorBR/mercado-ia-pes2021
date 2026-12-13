@@ -43,3 +43,9 @@ diagnostico/
 
 # Atalhos do Windows (caminhos absolutos do PC; gere com python empacotar\icones.py)
 *.lnk
+
+# Bibliotecas de terceiros da Central no jogo (baixe ImGui e MinHook; ver central_no_jogo/build.bat)
+central_no_jogo/third_party/
+# Saídas das pesquisas de memória
+pesquisa/bonus/
+pesquisa/comparar/

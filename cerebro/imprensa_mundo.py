@@ -219,7 +219,7 @@ def retro(car, ck, snap, ti, nos, hoje, log=print):
         try:
             import dados
             s = SaveML.__new__(SaveML)
-            s.path, s.d, s.base = None, bytearray(d), d.index(b'ARSENAL\x00')
+            s.path, s.d, s.base = None, bytearray(d), __import__('save_ml').base_times(d)
             P = dados.load_players(snap)
             res = destaques.calcular(todas, s, P, max(datas), ti, nos, ini=ini, fim=ini_atual, tecnico=car.get('_tecnico'))
         except Exception as e:  # noqa: BLE001

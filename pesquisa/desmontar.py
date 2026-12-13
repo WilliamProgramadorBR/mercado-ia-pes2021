@@ -8,7 +8,7 @@ import sys
 import capstone
 
 sys.stdout.reconfigure(encoding='utf-8')
-EXE = r'F:\Pro Evolution Soccer 2026\eFootball PES 2021\PES2021.exe'
+EXE = r'F:\Pro Evolution Soccer 2027\GOGOSZ ULTIMATE 2027\PES2021.exe'
 f = open(EXE, 'rb')
 mz = f.read(0x1000)
 pe = struct.unpack_from('<I', mz, 0x3C)[0]

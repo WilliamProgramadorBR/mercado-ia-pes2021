@@ -1064,7 +1064,7 @@ class PaginaConfig(QWidget):
         h.addWidget(bb)
         v.addWidget(cartao(t, h, rotulo('Ferramenta de terceiros (domínio público) que abre e fecha a criptografia do save. Já vem no pacote, '
                                         'na versão oficial 6.0.0; a verificação confere a impressão digital dos executáveis.', 'sub')))
-        t, h = linha_pasta('lancador', 'Como abrir o jogo (opcional)', cfg.get('lancador') or '', 'vazio = WORLD LAUNCHER.exe, sider.exe ou PES2021.exe, nessa ordem', arquivo=True)
+        t, h = linha_pasta('lancador', 'Como abrir o jogo (opcional)', cfg.get('lancador') or '', 'vazio = GOGOSZ ULTIMATE LAUNCHER.exe, WORLD LAUNCHER.exe, sider.exe ou PES2021.exe, nessa ordem', arquivo=True)
         v.addWidget(cartao(t, h))
 
         # verificação
@@ -1313,7 +1313,8 @@ class PaginaManual(QWidget):
         t = QTextBrowser()
         t.setOpenExternalLinks(True)
         md = ''
-        for c in (os.path.join(base.TOOLS, 'docs', 'MANUAL.md'), os.path.join(base.TOOLS, '..', 'eFootball PES 2021', 'mercado-ia-pes2021', 'docs', 'MANUAL.md')):
+        for c in (os.path.join(base.TOOLS, 'docs', 'MANUAL.md'), os.path.join(base.TOOLS, '..', 'eFootball PES 2021', 'mercado-ia-pes2021', 'docs', 'MANUAL.md'),
+                  os.path.join(base.TOOLS, 'dist', 'MercadoIA', 'app', 'docs', 'MANUAL.md')):
             if os.path.isfile(c):
                 md = open(c, encoding='utf-8').read()
                 break
@@ -1631,7 +1632,46 @@ def main():
         QTimer.singleShot(2500, fotografar)
     elif '--minimizado' not in sys.argv:
         j.show()
+    vigiar_travamentos(j)
     return app.exec()
+
+
+def vigiar_travamentos(j, limite=3.0):
+    """23/10/2026: o Painel "às vezes congela". Um relógio na janela bate a cada 0,5 s; se parar mais de `limite` s,
+    uma thread grava em historico/painel_travou.txt onde a janela estava parada (e quanto tempo durou)."""
+    import threading
+    import traceback
+    principal = threading.main_thread().ident
+    arq = os.path.join(base.HIST, 'painel_travou.txt')
+    j._batida = time.monotonic()
+    j._t_batida = QTimer(j)
+    j._t_batida.timeout.connect(lambda: setattr(j, '_batida', time.monotonic()))
+    j._t_batida.start(500)
+
+    def gravar(txt):
+        try:
+            if os.path.isfile(arq) and os.path.getsize(arq) > 2_000_000:
+                os.replace(arq, arq + '.antigo')
+            with open(arq, 'a', encoding='utf-8') as f:
+                f.write(txt)
+        except OSError:
+            pass
+
+    def vigia():
+        parado = None
+        while True:
+            time.sleep(1)
+            seg = time.monotonic() - j._batida
+            if seg > limite and parado is None:
+                parado = j._batida
+                quadro = sys._current_frames().get(principal)
+                pilha = ''.join(traceback.format_stack(quadro)) if quadro else '(sem pilha)\n'
+                gravar(f'{time.strftime("%Y-%m-%d %H:%M:%S")} janela parada há {seg:.1f} s; página '
+                       f'{Janela.PAGINAS[j.menu.currentRow()][0]}\n{pilha}')
+            elif parado is not None and j._batida != parado:
+                gravar(f'{time.strftime("%Y-%m-%d %H:%M:%S")} voltou depois de {j._batida - parado:.1f} s\n\n')
+                parado = None
+    threading.Thread(target=vigia, daemon=True, name='vigia-travamentos').start()
 
 
 if __name__ == '__main__':

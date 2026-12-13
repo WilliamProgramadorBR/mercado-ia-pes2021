@@ -16,7 +16,7 @@ car['momento'] -> coletivas (coletiva_momento.py), análise pós-jogo, redes e C
 import collections
 import datetime as dt
 
-GRANDES = {3, 4, 8, 9, 10, 1, 15, 16}   # Champions, Libertadores, Mundial, AFC
+GRANDES = set(__import__('competicoes').GRANDES)   # Champions, Libertadores, Mundial, AFC
 ORD = {2: 'segunda', 3: 'terceira', 4: 'quarta', 5: 'quinta', 6: 'sexta', 7: 'sétima', 8: 'oitava', 9: 'nona', 10: 'décima'}
 EXTENSO = {2: 'duas', 3: 'três', 4: 'quatro', 5: 'cinco', 6: 'seis', 7: 'sete', 8: 'oito', 9: 'nove', 10: 'dez'}
 

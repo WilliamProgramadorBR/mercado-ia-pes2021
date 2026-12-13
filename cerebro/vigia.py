@@ -111,8 +111,7 @@ def assinatura(path):
 
 
 def game_running():
-    r = subprocess.run(['tasklist', '/FI', 'IMAGENAME eq PES2021.exe'], capture_output=True, text=True)
-    return 'PES2021.exe' in r.stdout
+    return memoria.pid_do_jogo() is not None   # 12/12/2026: sem tasklist (era 1 programa a cada 3 s)
 
 
 def wait_stable(path, secs=3):
@@ -259,13 +258,21 @@ def processar_automatico(cfg, ml):
             e.setdefault('mercado', {})[os.path.basename(ml)] = list(data_jogo)
             _gravar_estado_auto(e)
             alterou_mercado = 'SAVE ATUALIZADO' in r.stdout
+            na_memoria = 'MEMÓRIA ATUALIZADA (mercado)' in r.stdout   # 23/10/2026: mercado_memoria.py (sem recarregar)
             alterou |= alterou_mercado
-            linha = next((l for l in r.stdout.splitlines() if l.startswith('aplicadas no save:')), '')
+            linha = next((l for l in r.stdout.splitlines() if l.startswith(('aplicadas no save:', 'aplicadas na memória:'))), '')
             n_neg = int(linha.split(':')[1]) if linha else 0
             stamp = next((l.split()[1] for l in r.stdout.splitlines() if l.startswith('RODADA ')), None)
             motivo = next((l for l in r.stdout.splitlines() if 'nada feito' in l), None)
-            FX.evento('mercado', f'{n_neg} negócio(s) gravados no save.' if alterou_mercado else (motivo or 'Nenhum negócio nesta rodada.'),
-                      'ok' if alterou_mercado else 'info', negocios=n_neg, stamp=stamp)
+            if alterou_mercado:
+                texto = f'{n_neg} negócio(s) gravados no arquivo do save: recarregue a carreira.'
+            elif na_memoria:
+                texto = (f'{n_neg} negócio(s) gravados na memória do jogo: o jogo grava no próximo save, e eles aparecem '
+                         'quando a carreira for carregada de novo (não precisa recarregar agora).')
+                avisos.append(f'mercado: {n_neg} transferência(s) na memória do jogo (aparecem ao carregar a carreira)')
+            else:
+                texto = motivo or 'Nenhum negócio nesta rodada.'
+            FX.evento('mercado', texto, 'ok' if (alterou_mercado or na_memoria) else 'info', negocios=n_neg, stamp=stamp)
         elif 'SaveMudou' in r.stderr or 'o save mudou' in r.stderr:
             avisos.append('o jogo salvou de novo durante o mercado; tenta de novo no próximo save')
             FX.evento('mercado', 'O jogo salvou de novo durante o mercado: tenta no próximo save (nada gravado).', 'aviso')

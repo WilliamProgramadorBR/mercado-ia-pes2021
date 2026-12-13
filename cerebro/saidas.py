@@ -16,6 +16,8 @@ Histórias (casos reais do futebol, para a imprensa comparar):
 """
 import struct
 
+from tatica_save import MAX_TIMES   # 12/12/2026: 1680 vagas no GOGOSZ ULTIMATE 2027 (730 no jogo original)
+
 REC = 0xF0
 REAIS = {
     'sombra': 'o Neymar deixou o Barcelona e a sombra do Messi para ser o protagonista no PSG, em 2017, numa transferência recorde de 222 milhões de euros',
@@ -66,7 +68,7 @@ def _registro(d, o, chaves):
     y, m, dd = struct.unpack_from('<HBB', d, o - 16)
     cy, cm, cd = struct.unpack_from('<HBB', d, o + 16)
     t = struct.unpack_from('<I', d, o + 24)[0] & 0x3FFF
-    if not (2015 <= y <= 2060 and 1 <= m <= 12 and 1 <= dd <= 31 and 2015 <= cy <= 2070 and t < 730):
+    if not (2015 <= y <= 2060 and 1 <= m <= 12 and 1 <= dd <= 31 and 2015 <= cy <= 2070 and t < MAX_TIMES):
         return None
     valor, sal = struct.unpack_from('<II', d, o + 8)
     return {'k': (reg, pid), 'data': (y, m, dd), 'valor': valor * 430, 'salario': sal * 430, 'contrato': (cy, cm, cd),
@@ -141,7 +143,7 @@ def executadas(car, r, d, hoje, dias=21):
     hist = car.setdefault('mov_executadas', [])
     if prev:
         s = SaveML.__new__(SaveML)
-        s.path, s.d, s.base = None, bytearray(d), d.index(b'ARSENAL\x00')
+        s.path, s.d, s.base = None, bytearray(d), __import__('save_ml').base_times(d)
         n_clubes = __import__('selecoes').primeira(s, 625)
         pend = {f'{m["k"][0]}:{m["k"][1]}': m for m in car.get('mov_pendentes') or []}
         for kc, info in prev.items():

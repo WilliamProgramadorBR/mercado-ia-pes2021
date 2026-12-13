@@ -38,7 +38,7 @@ import tatica_save as T
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ARQ = os.path.join(HERE, 'historico', 'ia_adversaria.json')
-GRANDES = {'UEFA Champions League', 'Copa Libertadores', 'Libertadores', 'Mundial de Clubes'}
+GRANDES = set(__import__('competicoes').GRANDES_NOMES)   # 12/12/2026: + Copa do Mundo de Clubes (GOGOSZ 2027)
 OFFS = [p + T.CAMPOS[k] for p in T.PLANOS for k in T.CAMPOS]
 LO, HI = min(OFFS), max(OFFS) + 1   # trecho contínuo dos 3 planos: +219 .. +584
 VAGA_REL = 108                      # vagas de instrução = plano + 108 (+228 no plano A)
@@ -431,6 +431,7 @@ def _base_memoria(h, d, e, log):
     """Endereço do bloco 0 na memória (os 731 blocos são contíguos, como no save). Usa o guardado se ainda bater;
     senão procura pela assinatura de um bloco (índice do time + nome do técnico) — ~1 min na 1ª vez."""
     import memoria as M
+    T.configurar(d)
     o_ref = T.BASE + 200 * T.TAM
     assin = d[o_ref + 56:o_ref + 96]
     b0 = e.get('base_memoria')
@@ -449,12 +450,43 @@ def _base_memoria(h, d, e, log):
     raise RuntimeError('blocos de tática não encontrados na memória (o jogo está numa carreira?)')
 
 
-def _escrever_plano(h, addr_bloco, plano, escrever_de_verdade, cru=None, instr=None):
+class _Acesso:
+    """12/12/2026: leitura/escrita dos blocos de time, relativas ao bloco 0. De fora do jogo (h + b0, jogo original)
+    ou pela PONTE NO JOGO (mem = ponte.Blocos; GOGOSZ ULTIMATE 2027, que fecha o jogo se um programa de fora o abrir)."""
+
+    def __init__(self, h=None, b0=None, mem=None):
+        self.h, self.b0, self.mem = h, b0, mem
+
+    def ler(self, rel, n):
+        if self.mem is not None:
+            return self.mem.ler(rel, n)
+        import memoria as M
+        return M.ler(self.h, self.b0 + rel, n)
+
+    def escrever(self, rel, dados, esperado):
+        if self.mem is not None:
+            self.mem.escrever(rel, dados, esperado, rel)   # vai em lote (enviar_ponte)
+        else:
+            import ao_vivo as A
+            A.escrever(self.h, self.b0 + rel, dados, esperado)
+
+    def enviar_ponte(self, log):
+        """Manda as escritas da fila para a ponte; erro se alguma não foi escrita (o estado não é gravado e o jogo
+        é preparado de novo na próxima volta)."""
+        if self.mem is None or not self.mem.fila:
+            return
+        falhas = [sit for _, sit in self.mem.enviar() if sit not in ('escrito', 'igual')]
+        if falhas:
+            raise RuntimeError(f'plano não escrito pela ponte no jogo ({falhas[0]})')
+
+
+def _escrever_plano(acc, rel_bloco, plano, escrever_de_verdade, cru=None, instr=None):
     """Escreve os 3 planos (ajustes, barras e, se `instr`, as 4 vagas de instrução) com conferência; devolve o plano
-    que estava na memória. cru = bytes originais do trecho +219..+584 (devolução exata)."""
-    import ao_vivo as A
-    import memoria as M
-    atual = M.ler(h, addr_bloco, T.TAM)
+    que estava na memória. cru = bytes originais do trecho +219..+584 (devolução exata).
+    acc = _Acesso, ou o handle do processo com rel_bloco = endereço absoluto (ia_partida, de fora do jogo)."""
+    if not isinstance(acc, _Acesso):
+        acc = _Acesso(acc, 0)
+    atual = acc.ler(rel_bloco, T.TAM)
     antes = {k: atual[T.PLANOS[0] + off] for k, off in T.CAMPOS.items()}
     novo = bytearray(atual)
     if cru is not None:
@@ -467,7 +499,7 @@ def _escrever_plano(h, addr_bloco, plano, escrever_de_verdade, cru=None, instr=N
                 for i, (c, a) in enumerate(instr):
                     struct.pack_into('<II', novo, p + VAGA_REL + 8 * i, c, a if c else 0)
     if escrever_de_verdade and bytes(novo) != atual:
-        A.escrever(h, addr_bloco + LO, bytes(novo[LO:HI]), atual[LO:HI])
+        acc.escrever(rel_bloco + LO, bytes(novo[LO:HI]), atual[LO:HI])
     return antes
 
 
@@ -487,23 +519,41 @@ def _atacante_rapido(d, s, ti, P):
 
 def preparar(d, ti_adv, nome_adv, ctx, olho=None, P=None, resultados=None, escrever_de_verdade=False, log=print, manter=(),
              antecedencia=False,
-             rnd=None):
-    """Fecha o aprendizado do jogo anterior, devolve o adversário anterior ao original e prepara este."""
-    import ao_vivo as A
-    import memoria as M
+             rnd=None, mem=None):
+    """Fecha o aprendizado do jogo anterior, devolve o adversário anterior ao original e prepara este.
+    mem (12/12/2026) = ponte.Blocos: no GOGOSZ ULTIMATE a leitura e a escrita vão pela ponte no jogo."""
     from save_ml import SaveML
     e = _ler_estado()
     for r in aprender(e, resultados):
         log(f'IA adversária aprendeu: {r["adversario"]} {r["resultado"]} (recompensa {r["recompensa"]:+.2f}) — {", ".join(r["tags"])}')
-    h = A.abrir(escrita=escrever_de_verdade)
-    b0 = _base_memoria(h, d, e, log)
+    T.configurar(d)
+    s = SaveML.__new__(SaveML)
+    s.path, s.d, s.base = None, bytearray(d), __import__('save_ml').base_times(d)
+    nome_ti = lambda ti: s.name(ti).strip().upper()   # noqa: E731
+    # 12/12/2026: originais e clubes preparados valem só no layout em que foram tirados. Na 1ª carreira do GOGOSZ
+    # (1681 blocos) o estado ainda tinha os da carreira antiga (731): a "devolução" do Real Madrid (54) e do Watford
+    # escreveu os planos deles no Barcelona e no Tokyo Verdy, que agora têm esses índices.
+    if e.get('layout', 731) != T.N:
+        for chave in ('originais', 'originais_cru', 'originais_nome'):
+            e[chave] = {}
+        e['ativos'] = []
+        e.pop('ativo', None)
+        e.pop('base_memoria', None)
+        e['layout'] = T.N
+        log(f'IA adversária: save com outro layout ({T.N} blocos): planos originais da carreira anterior descartados')
+    if mem is not None:
+        acc = _Acesso(mem=mem)
+    else:
+        import ao_vivo as A
+        h = A.abrir(escrita=escrever_de_verdade)
+        acc = _Acesso(h, _base_memoria(h, d, e, log))
 
     def addr(ti):
         o = T.bloco(d, ti)
-        a = b0 + (o - T.BASE)
-        if M.ler(h, a + 56, 2) != d[o + 56:o + 58]:
+        rel = o - T.BASE
+        if acc.ler(rel + 56, 2) != d[o + 56:o + 58]:
             raise RuntimeError(f'bloco do time {ti} não confere na memória')
-        return a
+        return rel
 
     # 19/10/2026: até DOIS clubes ficam preparados (o próximo jogo e o seguinte, com antecedência); os demais voltam
     # aos planos deles (A, B e C), byte a byte
@@ -511,22 +561,27 @@ def preparar(d, ti_adv, nome_adv, ctx, olho=None, P=None, resultados=None, escre
     fica = set(manter or ()) | {ti_adv}
     for at in [a for a in ativos if a['ti'] not in fica]:
         ka = str(at['ti'])
+        if (at.get('nome') or '').strip().upper() != nome_ti(at['ti']):   # outro clube neste índice: não mexe
+            log(f'IA adversária: {at.get("nome")} não está mais no índice {at["ti"]} ({nome_ti(at["ti"])}): nada devolvido')
+            continue
         cru = bytes.fromhex(e['originais_cru'][ka]) if ka in e.get('originais_cru', {}) else None
-        _escrever_plano(h, addr(at['ti']), e['originais'][ka], escrever_de_verdade, cru=cru)
+        _escrever_plano(acc, addr(at['ti']), e['originais'][ka], escrever_de_verdade, cru=cru)
         log(f'IA adversária: {at["nome"]} voltou ao plano original')
     if escrever_de_verdade:
         e['ativos'] = [a for a in ativos if a['ti'] in fica and a['ti'] != ti_adv]
         e.pop('ativo', None)
     k = str(ti_adv)
     o = T.bloco(d, ti_adv)
+    nomes_orig = e.setdefault('originais_nome', {})
+    if k in e['originais'] and nomes_orig.get(k, nome_ti(ti_adv)) != nome_ti(ti_adv):
+        del e['originais'][k]      # original de outro clube que tinha este índice
     if k not in e['originais']:   # 1ª vez contra esse clube: guarda o original (o save é de antes de mexermos nele)
         e['originais'][k] = T.ler(d, ti_adv)
         e.setdefault('originais_cru', {})[k] = d[o + LO:o + HI].hex()
+        nomes_orig[k] = nome_ti(ti_adv)
     cru = bytes.fromhex(e['originais_cru'][k])
     base_instr = [(c, T.INSTRUCOES.get(c, '?'), a) for c, a in
                   (struct.unpack_from('<II', cru, T.VAGAS[0] - LO + 8 * i) for i in range(4)) if c]
-    s = SaveML.__new__(SaveML)
-    s.path, s.d, s.base = None, bytearray(d), d.index(b'ARSENAL\x00')
     cands = candidatos(e['originais'][k], base_instr, ctx, olho, _atacante_rapido(d, s, ti_adv, P), recursos(d, s, ti_adv, P),
                        semente=ti_adv)
     decidiu = 'estatistica'
@@ -539,7 +594,8 @@ def preparar(d, ti_adv, nome_adv, ctx, olho=None, P=None, resultados=None, escre
     except Exception as ex:  # noqa: BLE001
         log(f'duelo: {ex}')
         esc = escolher(cands, e, ctx, rnd)
-    antes = _escrever_plano(h, addr(ti_adv), esc['plano'], escrever_de_verdade, instr=esc['instr'])
+    antes = _escrever_plano(acc, addr(ti_adv), esc['plano'], escrever_de_verdade, instr=esc['instr'])
+    acc.enviar_ponte(log)
     mud = {c: (antes[c], esc['plano'][c]) for c in esc['plano'] if antes[c] != esc['plano'][c]}
     nomes_alvo = {}
     for c, a in esc['instr']:

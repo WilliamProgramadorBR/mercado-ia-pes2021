@@ -148,7 +148,7 @@ def conferir(ml_path, decriptar, log=print):
     from save_ml import SaveML
     d = decriptar(ml_path)
     s = SaveML.__new__(SaveML)
-    s.path, s.d, s.base = None, bytearray(d), d.index(b'ARSENAL' + bytes(1))
+    s.path, s.d, s.base = None, bytearray(d), __import__('save_ml').base_times(d)
     no_destino = no_origem = 0
     for m in rod['negocios']:
         k = (m['reg'], m['pid'])
@@ -169,20 +169,96 @@ def conferir(ml_path, decriptar, log=print):
     return None
 
 
+def _tirar_do_controle(e, m):
+    e['total'] = max(0, e['total'] - 1)
+    for lado, clube in (('chegadas', m['para']), ('saidas', m['de'])):
+        if e[lado].get(clube):
+            e[lado][clube] -= 1
+            if not e[lado][clube]:
+                e[lado].pop(clube)
+
+
+def reconciliar(d, carreira, janela_key, log=print, gravar=True):
+    """22/10/2026: confere no save ATUAL todos os negócios já contados nesta janela. Negócio cujo jogador ainda está
+    no clube de ORIGEM se perdeu (o jogo gravou por cima antes de a carreira ser recarregada) e volta para o limite.
+    Motivo: no inverno de 2035/36 uma rodada de 20 negócios se perdeu, a conferência só olhava a última rodada (e essa era
+    de antes dela existir), e a janela ficou "20/20" o inverno todo sem nenhuma transferência de verdade.
+    Idempotente: cada negócio devolvido fica marcado ('perdido') e não é descontado de novo. Devolve quantos voltaram."""
+    if not carreira or not janela_key:
+        return 0
+    import janela
+    from save_ml import SaveML
+    rs = _ler(ARQ_RODADAS, [])
+    alvo = [r for r in rs if r.get('carreira') == carreira and r.get('janela') == janela_key and r.get('negocios')]
+    if not alvo:
+        return 0
+    s = SaveML.__new__(SaveML)
+    s.path, s.d, s.base = None, bytearray(d), __import__('save_ml').base_times(d)
+    elencos = {}
+
+    def elenco(ti):
+        if ti not in elencos:
+            elencos[ti] = {tuple(x) for x in s.squad(ti)}
+        return elencos[ti]
+    led = janela.load()
+    e = led.get(carreira, {}).get(janela_key)
+    perdidos = []
+    for rod in alvo:
+        for m in rod['negocios']:
+            if m.get('perdido') or m.get('reg') is None:
+                continue
+            k = (m['reg'], m['pid'])
+            if m.get('dst') is not None and k in elenco(m['dst']):
+                continue
+            if m.get('src') is not None and m['src'] >= 0 and k in elenco(m['src']):
+                m['perdido'] = True
+                perdidos.append(m)
+                if e:
+                    _tirar_do_controle(e, m)
+    if perdidos and gravar:
+        _gravar(ARQ_RODADAS, rs)
+        if e:
+            janela.save(led)
+        try:   # a imprensa não pode noticiar negócio que não aconteceu
+            import imprensa_db
+            with imprensa_db.conectar() as c:
+                for m in perdidos:
+                    c.execute('DELETE FROM negocios WHERE carreira = ? AND jogador = ? AND para = ? AND materia_id IS NULL',
+                              (carreira, m['jogador'], m['para']))
+        except Exception as ex:  # noqa: BLE001
+            log(f'aviso: negócios perdidos ainda na fila da imprensa: {ex}')
+        evento('mercado', f'{len(perdidos)} negócio(s) desta janela não estavam no save (o jogo gravou por cima): '
+                          'voltaram para o limite da janela.', 'aviso')
+    if perdidos:
+        log(f'janela {janela_key}: {len(perdidos)} negócio(s) contados não estão no save — devolvidos ao limite')
+    try:   # 23/10/2026 (mercado na memória): jogador movido por nós que o jogo também movimentou na mesma sessão
+        import mercado_memoria
+        chaves = {(m['reg'], m['pid']) for rod in alvo for m in rod['negocios'] if not m.get('perdido') and m.get('reg') is not None}
+        for k, clubes in mercado_memoria.duplicados(d, chaves):
+            nome = next((m['jogador'] for rod in alvo for m in rod['negocios'] if (m.get('reg'), m.get('pid')) == k), str(k))
+            evento('mercado', f'{nome} aparece em mais de um clube no save ({", ".join(clubes)}): confira na carreira.', 'aviso')
+            log(f'AVISO: {nome} em mais de um clube: {clubes}')
+    except Exception as ex:  # noqa: BLE001
+        log(f'aviso: conferência de duplicados não feita: {ex}')
+    return len(perdidos)
+
+
 def _devolver(rod, log):
     """Tira do controle da janela os negócios que não ficaram no save e libera o mercado para rodar de novo."""
     import janela
     try:
+        rs = _ler(ARQ_RODADAS, [])   # 22/10/2026: marca os negócios (a reconciliação não os desconta de novo)
+        for r in rs:
+            if r.get('stamp') == rod.get('stamp'):
+                for m in r.get('negocios') or []:
+                    m['perdido'] = True
+        _gravar(ARQ_RODADAS, rs)
         led = janela.load()
         e = led.get(rod.get('carreira') or '', {}).get(rod.get('janela') or '')
         if e:
             for m in rod['negocios']:
-                e['total'] = max(0, e['total'] - 1)
-                for lado, clube in (('chegadas', m['para']), ('saidas', m['de'])):
-                    if e[lado].get(clube):
-                        e[lado][clube] -= 1
-                        if not e[lado][clube]:
-                            e[lado].pop(clube)
+                if not m.get('perdido'):
+                    _tirar_do_controle(e, m)
             e['rodadas'] = max(0, e['rodadas'] - 1)
             janela.save(led)
         auto = _ler(os.path.join(HIST, 'automacao_estado.json'), {})

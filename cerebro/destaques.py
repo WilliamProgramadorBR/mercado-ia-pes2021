@@ -18,7 +18,7 @@ Produz um RESUMO pequeno (JSON) guardado na carreira (car['mundo']) a cada reuni
 import collections
 import random
 
-NAO_OFICIAL = set(range(100, 111)) | {56}   # amistosos/pré-temporada e seleções (midia_liga.NAO_LIGA)
+NAO_OFICIAL = set(__import__('competicoes').NAO_OFICIAL)  # 12/12/2026: catálogo   # amistosos/pré-temporada e seleções (midia_liga.NAO_LIGA)
 JURADOS = 30
 GRUPOS = (('GK', ('GK',), 1), ('RB', ('RB',), 1), ('CB', ('CB',), 2), ('LB', ('LB',), 1),
           ('MEI', ('DMF', 'CMF', 'AMF', 'LMF', 'RMF'), 3), ('ATA', ('LWF', 'RWF', 'SS', 'CF'), 3))

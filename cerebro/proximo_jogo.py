@@ -9,30 +9,15 @@ comentarista do "Bola na Mesa".
 import math
 import random
 
-# copas nacionais identificadas pelos finalistas de 2034/35 (11/10/2026): Pisa x Cagliari, Barcelona x Granada, Dortmund x
-# Frankfurt, PSV x Twente, Tondela x Moreirense, Lille x Lorient, Krasnodar x Zenit, St. Gallen x Basel, Beşiktaş x Kasımpaşa
-NOMES_COMP = {3: 'UEFA Champions League', 4: 'UEFA Champions League', 23: 'FA Cup', 24: 'Coppa Italia', 25: 'Copa del Rey',
-              26: 'DFB-Pokal', 27: 'Copa da Holanda', 28: 'Taça de Portugal', 53: 'Coupe de France', 123: 'Copa da Rússia',
-              124: 'Copa da Suíça', 125: 'Copa da Turquia', 142: 'Copa da Dinamarca', 108: 'Amistoso', 107: 'Torneio de pré-temporada', 0x11: 'Premier League', 0x1D: 'Brasileirão Série A', 0xA3: 'Brasileirão Série B', 0x1F: 'Copa do Brasil',
-              0x0A: 'Libertadores', 0x67: 'Amistoso', 86: 'FA Community Shield', 7: 'Supercopa da UEFA', 1: 'Mundial de Clubes',
-              105: 'Torneio de pré-temporada',
-              # 12/10/2026 (simulação em 5 carreiras): conferidos pelos clubes que disputam cada competição
-              2: 'Eliminatórias europeias', 5: 'UEFA Europa League', 6: 'UEFA Europa League', 8: 'Copa Libertadores', 9: 'Copa Libertadores',
-              15: 'AFC Champions League', 16: 'AFC Champions League', 18: 'Serie A', 19: 'LaLiga', 20: 'Bundesliga', 21: 'Eredivisie',
-              22: 'Liga Portugal', 30: 'Liga Profesional Argentina', 50: 'Ligue 1', 52: 'J1 League', 54: 'Copa do Uruguai',
-              55: 'Copa do Imperador', 59: 'Copa Argentina', 67: 'Campeonato Chileno', 68: 'Copa Chile', 79: 'EFL Championship',
-              80: 'LaLiga 2', 81: '2. Bundesliga', 82: 'Serie B italiana', 87: 'Supercopa da Espanha',
-              # 12/10/2026, conferido pelos clubes de cada jogo: 20 = Bundesliga, 50 = Ligue 1, 81 = 2. Bundesliga,
-              # 91 = Portugal (Benfica x Porto), 95 = França (Monaco x PSG); sem jogo para conferir: nome genérico
-              88: 'Supercopa nacional', 89: 'Supercopa nacional', 93: 'Supercopa nacional', 94: 'Supercopa nacional',
-              96: 'Supercopa nacional', 90: 'Supercopa da Holanda', 91: 'Supertaça de Portugal', 92: 'Supercopa Argentina',
-              95: 'Trophée des Champions', 97: 'Supercopa do Japão',
-              34: 'Copa do Mundo', 35: 'Copa do Mundo', 36: 'Eliminatórias da Eurocopa', 38: 'Eliminatórias sul-americanas',
-              41: 'Eurocopa', 42: 'Eurocopa', 43: 'Copa América', 44: 'Copa da Ásia', 46: 'Copa Africana de Nações'}   # 86 = Community Shield (confirmado pelo usuário em 11/10/2026: 16/08, campeão da liga x da FA Cup)
+# 12/12/2026: nomes, tipos e calendário das competições vêm do catálogo único (competicoes.py), que conhece as
+# competições do GOGOSZ ULTIMATE 2027 (Carioca, Paulista, Baianão, Copa do Nordeste, Séries C/D, Liga MX...).
+import competicoes  # noqa: E402
+
+NOMES_COMP = {i: competicoes.nome(i) for i in competicoes.CATALOGO}
 
 
 def nome_comp(c):
-    return NOMES_COMP.get(c, f'Competição {c}')
+    return competicoes.nome(c)
 
 
 _FORCA = {}
@@ -112,7 +97,7 @@ def gerar(d, r, car, hoje, snap, prox=None, P=None):
     import partidas_save as ps
     from save_ml import SaveML
     s = SaveML.__new__(SaveML)
-    s.path, s.d, s.base = None, bytearray(d), d.index(b'ARSENAL\x00')
+    s.path, s.d, s.base = None, bytearray(d), __import__('save_ml').base_times(d)
     ti = r['ti']
     prox = prox or next((p for p in ps.agenda(d) if ti in (p['time1'], p['time2']) and tuple(p['data']) >= tuple(hoje)), None)
     if not prox:

@@ -47,10 +47,10 @@ def matar_scripts(script):
 
 
 def abrir_jogo(jogo, lancador=None):
-    """Abre o jogo pelo lançador configurado (WORLD LAUNCHER do patch, sider.exe...) ou o padrão encontrado."""
+    """Abre o jogo pelo lançador configurado (GOGOSZ ULTIMATE LAUNCHER / WORLD LAUNCHER do patch, sider.exe...) ou o padrão encontrado."""
     exe = lancador if lancador and os.path.isfile(lancador) else None
     if not exe:
-        for n in ('WORLD LAUNCHER.exe', 'sider.exe', 'PES2021.exe'):
+        for n in ('GOGOSZ ULTIMATE LAUNCHER.exe', 'WORLD LAUNCHER.exe', 'sider.exe', 'PES2021.exe'):
             if os.path.isfile(os.path.join(jogo, n)):
                 exe = os.path.join(jogo, n)
                 break

@@ -92,7 +92,7 @@ def main():
         dx = open(caminho, 'rb').read()
         rx = V.analisar(dx, V.SNAP)
         sx = SaveML.__new__(SaveML)
-        sx.path, sx.d, sx.base = None, bytearray(dx), dx.index(b'ARSENAL\x00')
+        sx.path, sx.d, sx.base = None, bytearray(dx), __import__('save_ml').base_times(dx)
         a_sim, a_usr, b_ = D.amostras_historicas(rx, P, sx, d)   # planos originais pelo save atual
         for am in a_sim:
             k = (am[2], tuple(round(v, 3) for v in am[0][:3]))

@@ -59,7 +59,21 @@ def _p(env, chave, padrao):
     return os.path.normpath(os.path.expandvars(v))
 
 
-GAME_DIR = _p('PES2021_GAME_DIR', 'jogo', os.path.join(TOOLS, '..', 'eFootball PES 2021'))
+def _irma_com_jogo():
+    """Pasta ao lado da Ferramentas que tem o PES2021.exe (12/12/2026: o patch novo mora em 'GOGOSZ ULTIMATE 2027',
+    não mais em 'eFootball PES 2021'). Preferência para a do GOGOSZ; sem nenhuma, o nome antigo."""
+    pai = os.path.normpath(os.path.join(TOOLS, '..'))
+    try:
+        irmas = sorted(os.listdir(pai), key=lambda n: ('GOGOSZ' not in n.upper(), n))
+    except OSError:
+        irmas = []
+    for n in irmas:
+        if os.path.isfile(os.path.join(pai, n, 'PES2021.exe')):
+            return os.path.join(pai, n)
+    return os.path.join(pai, 'eFootball PES 2021')
+
+
+GAME_DIR = _p('PES2021_GAME_DIR', 'jogo', _irma_com_jogo())
 DECRYPT = _p('PES2021_DECRYPTER', 'decrypter', os.path.join(TOOLS, 'pesXdecrypter', 'decrypter21.exe'))
 ENCRYPT = _p('PES2021_ENCRYPTER', 'encrypter', os.path.join(TOOLS, 'pesXdecrypter', 'encrypter21.exe'))
 SNAP = os.path.join(GAME_DIR, 'mercado_snap.bin')
@@ -126,6 +140,62 @@ def globs_save():
     return [os.path.join(raiz_saves(), '*', 'save')]
 
 
+# ---------------------------------------------------------------- memória do jogo e o GOGOSZ ULTIMATE (12/12/2026)
+# O GOGOSZ ULTIMATE LAUNCHER pede administrador, então o PES2021.exe nasce ELEVADO, e o patch FECHA O JOGO quando outro
+# programa abre o processo dele (GOGOSZ ULTIMATE.log / CPU_COMPATIBILITY.log: "G0 jogo fechou: codigo 0xC0DE0014",
+# 14:38 e 14:47 de 12/12/2026, logo depois de o Mercado IA, como administrador, ler a memória).
+# Sem administrador o Windows nega o acesso (erro 5) e o jogo segue normal — mas o técnico da IA, a foto da memória,
+# a IA adversária e o ao vivo ficam sem efeito. NÃO elevamos e NÃO abrimos o processo nesse caso; o caminho para esses
+# recursos no GOGOSZ é rodar de DENTRO do jogo, por módulo do Sider (o próprio patch usa memory.write nos módulos dele).
+# Para um patch que não derruba o jogo, "memoria_externa": true no config.json libera de novo.
+def admin():
+    try:
+        import ctypes
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except Exception:  # noqa: BLE001 - fora do Windows
+        return True
+
+
+def exige_admin(exe):
+    """O executável pede administrador no manifesto?"""
+    try:
+        with open(exe, 'rb') as f:
+            b = f.read(16 * 2**20)
+        return b'requireAdministrator' in b or 'requireAdministrator'.encode('utf-16-le') in b
+    except OSError:
+        return False
+
+
+def lancador():
+    """O lançador que abre o jogo: o do config.json ou o primeiro que existir na pasta do jogo."""
+    c = _C.get('lancador')
+    if c and os.path.isfile(c):
+        return c
+    for n in ('GOGOSZ ULTIMATE LAUNCHER.exe', 'WORLD LAUNCHER.exe', 'sider.exe', 'PES2021.exe'):
+        if os.path.isfile(os.path.join(GAME_DIR, n)):
+            return os.path.join(GAME_DIR, n)
+    return None
+
+
+def memoria_externa_bloqueada():
+    """True quando ler o processo do jogo de fora derruba o jogo (GOGOSZ ULTIMATE)."""
+    if _C.get('memoria_externa') is True:
+        return False
+    if _C.get('memoria_externa') is False:
+        return True
+    return os.path.isfile(os.path.join(GAME_DIR, 'GOGOSZ ULTIMATE LAUNCHER.exe'))
+
+
+def precisa_elevar():
+    """Mantido por compatibilidade: nunca eleva (no GOGOSZ ULTIMATE, elevar faz o patch fechar o jogo)."""
+    return False
+
+
+AVISO_ADMIN = ('memória do jogo fechada para programas de fora: o GOGOSZ ULTIMATE fecha o jogo se outro programa ler a '
+               'memória dele (código 0xC0DE0014). Técnico da IA, foto da memória, IA adversária e ao vivo ficam desligados '
+               'até rodarem por dentro do jogo (módulo do Sider). NÃO abra o Mercado IA como administrador.')
+
+
 # ---------------------------------------------------------------- detecção da pasta do jogo
 def _bibliotecas_steam():
     libs = []
@@ -161,9 +231,11 @@ def detectar_jogo():
              for n in ('eFootball PES 2021', 'eFootball PES 2021 SEASON UPDATE', 'PES2021')]
     for drive in 'CDEFGH':
         for sub in (r'Program Files (x86)\Steam\steamapps\common\eFootball PES 2021', r'Games\eFootball PES 2021',
-                    r'eFootball PES 2021', r'Pro Evolution Soccer 2021', r'Pro Evolution Soccer 2026\eFootball PES 2021'):
+                    r'eFootball PES 2021', r'Pro Evolution Soccer 2021', r'Pro Evolution Soccer 2026\eFootball PES 2021',
+                    r'Pro Evolution Soccer 2027\GOGOSZ ULTIMATE 2027', r'GOGOSZ ULTIMATE 2027'):
             cands.append(f'{drive}:\\{sub}')
     cands.append(os.path.join(TOOLS, '..', 'eFootball PES 2021'))
+    cands.append(_irma_com_jogo())
     out = []
     for c in cands:
         c = os.path.normpath(c)

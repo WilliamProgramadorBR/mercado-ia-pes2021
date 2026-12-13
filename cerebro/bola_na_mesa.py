@@ -107,7 +107,7 @@ def mundo(car, r, d, snap, ctx=None):
     L = car.get('liga') or {}
     tab = L.get('classificacao') or []
     if tab and all(t['j'] >= 2 * (len(tab) - 1) for t in tab):   # liga encerrada: na pré-temporada a tabela sai de pauta
-        oficiais = [tuple(p['data']) for p in (r.get('jogos') or []) if not (100 <= p['comp'] <= 110 or p['comp'] == 56)]
+        oficiais = [tuple(p['data']) for p in (r.get('jogos') or []) if p['comp'] not in __import__('competicoes').NAO_OFICIAL]
         if not oficiais or _dias(hoje, max(oficiais)) > 10:
             tab = []
     try:
@@ -496,9 +496,19 @@ def reforco_adversario(M, rnd):
 
 
 # ----- tabela
+def _fase(M):
+    """Fase da temporada (fase_temporada.py). 23/10/2026: depois de 1 rodada, o 7º lugar com 3 pontos virou
+    "Fantasma do rebaixamento" (todo mundo está a 3 pontos da zona). Pautas de tabela esperam a amostra crescer."""
+    import fase_temporada
+    ft = fase_temporada.de_mundo(M)
+    return ft['fase'] if ft else 'pre'
+
+
 @pauta
 def lideranca(M, rnd):
     eu, tab = M['eu'], M['tab']
+    if _fase(M) in ('pre', 'inicio'):
+        return None
     if not eu or eu['pos'] != 1 or len(tab) < 2 or eu['pts'] - tab[1]['pts'] < 6:
         return None
     dif = eu['pts'] - tab[1]['pts']
@@ -513,7 +523,8 @@ def lideranca(M, rnd):
 @pauta
 def briga_titulo(M, rnd):
     eu, tab = M['eu'], M['tab']
-    if not eu or len(tab) < 2:
+    fase = _fase(M)
+    if not eu or len(tab) < 2 or fase in ('pre', 'inicio', 'fim'):
         return None
     if eu['pos'] == 1:
         rival, dif = tab[1], eu['pts'] - tab[1]['pts']
@@ -524,7 +535,8 @@ def briga_titulo(M, rnd):
     return {'id': 'briga_titulo', 'cat': 'tabela', 'peso': 8, 'titulo': f'Briga pelo título com o {rival["time"]}',
             'falas': [('rogerio', f'Só {dif} ponto(s) separam o {M["nos"]} do {rival["time"]}. Quem leva?'),
                       ('helena', f'O {rival["time"]} tem {rival["gp"]} gols marcados; o {M["nos"]}, {eu["gp"]}. É detalhe.'),
-                      ('carlao', 'Quem tiver mais estômago leva. Reta final é cabeça.'),
+                      ('carlao', 'Quem tiver mais estômago leva. Reta final é cabeça.' if fase == 'reta' else
+                       'Segundo turno é onde se decide. Quem tiver regularidade leva.'),
                       ('toninho', f'Eu já vi o {rival["time"]} amarelar antes. É só esperar!')],
             'enquete': _enquete('Quem leva o título?', [(M['nos'], 1.1), (rival['time'], 0.9)], rnd)}
 
@@ -532,7 +544,8 @@ def briga_titulo(M, rnd):
 @pauta
 def zona_rebaixamento(M, rnd):
     eu, tab = M['eu'], M['tab']
-    if not eu or len(tab) < 8:
+    fase = _fase(M)
+    if not eu or len(tab) < 8 or fase in ('pre', 'inicio', 'fim'):
         return None
     corte = tab[-4]
     if eu['pos'] < len(tab) - 5 and eu['pts'] - corte['pts'] > 3:
@@ -540,7 +553,8 @@ def zona_rebaixamento(M, rnd):
     na_zona = eu['pos'] > len(tab) - 4
     return {'id': 'zona_rebaixamento', 'cat': 'tabela', 'peso': 9, 'titulo': 'Fantasma do rebaixamento',
             'falas': [('rogerio', f'O {M["nos"]} é o {eu["pos"]}º, ' + ('dentro da zona.' if na_zona else 'perigosamente perto da zona.') + ' Dá para escapar?'),
-                      ('carlao', 'Agora é briga de faca! Quem não tiver coragem, que peça para sair.'),
+                      ('carlao', 'Agora é briga de faca! Quem não tiver coragem, que peça para sair.' if fase == 'reta' else
+                       'Ainda dá tempo, mas a reação tem que começar já. Não dá para esperar a reta final.'),
                       ('helena', f'Faltam jogos, mas o time precisa somar fora de casa. Só {eu["v"]} vitórias até aqui.'),
                       ('toninho', 'O torcedor já tá pesquisando o calendário da divisão de baixo!')],
             'enquete': _enquete('O time escapa?', [('Escapa', 1.0), ('Cai', 0.7 + (0.4 if na_zona else 0))], rnd)}
@@ -549,7 +563,7 @@ def zona_rebaixamento(M, rnd):
 @pauta
 def vaga_continental(M, rnd):
     eu, tab = M['eu'], M['tab']
-    if not eu or len(tab) < 10 or not 3 <= eu['pos'] <= 7:
+    if not eu or len(tab) < 10 or not 3 <= eu['pos'] <= 7 or _fase(M) in ('pre', 'inicio', 'fim'):
         return None
     return {'id': 'vaga_continental', 'cat': 'tabela', 'peso': 6, 'titulo': 'De olho na vaga continental',
             'falas': [('rogerio', f'Em {eu["pos"]}º, o {M["nos"]} está na briga pela vaga continental. O elenco aguenta?'),
@@ -570,7 +584,7 @@ def meta_diretoria(M, rnd):
                           ('carlao', 'Técnico vive de resultado. Sem resultado, a mala fica pronta na porta.'),
                           ('toninho', 'O técnico já pode ir deixando o currículo atualizado!')],
                 'enquete': _enquete('O técnico deve ser demitido?', [('Sim', 1.0 + (40 - conf) / 30), ('Não', 1.0)], rnd)}
-    if metas.get('liga_texto') and M['eu']:
+    if metas.get('liga_texto') and M['eu'] and _fase(M) not in ('pre', 'inicio'):   # posição só pesa com amostra
         ok = M['eu']['pos'] <= (metas.get('liga_alvo') or 1)
         return {'id': 'meta_diretoria', 'cat': 'clube', 'peso': 3, 'titulo': 'A meta da diretoria',
                 'falas': [('rogerio', f'A meta é "{metas["liga_texto"]}". ' + ('Está sendo cumprida.' if ok else 'Hoje não está.') + ' Como avalia?'),
@@ -581,7 +595,7 @@ def meta_diretoria(M, rnd):
 @pauta
 def lanterna(M, rnd):
     tab = M['tab']
-    if len(tab) < 8 or tab[-1].get('eu'):
+    if len(tab) < 8 or tab[-1].get('eu') or tab[-1]['j'] < 5:
         return None
     l = tab[-1]
     return {'id': 'lanterna', 'cat': 'tabela', 'peso': 3, 'titulo': f'A situação do {l["time"]}',
@@ -889,7 +903,7 @@ def campeao_liga(M, rnd):
     if not tl or not tl['campeao']:
         return None
     ult_liga = max((tuple(p['data']) for p in M['jogos'] if (M['r'].get('_comp_liga') is None or p['comp'] == M['r'].get('_comp_liga'))
-                    and not (100 <= p['comp'] <= 110) and p['comp'] not in (56, 3, 4)), default=None)
+                    and p['comp'] not in __import__('competicoes').NAO_OFICIAL and p['comp'] not in (3, 4)), default=None)
     if not ult_liga or _dias(M['hoje'], ult_liga) > 10:   # a festa do título fica no fim da temporada, não na pré-temporada
         return None
     extra = f', com {tl["restam"]} rodadas de antecedência' if tl['restam'] > 0 else ''
@@ -1695,7 +1709,7 @@ def _sem_sofrer(M, k):
     """Jogos oficiais da temporada em que o jogador (goleiro) jogou 60+ minutos e o time não sofreu gol."""
     n = 0
     for p in M['jogos']:
-        if tuple(p['data']) < tuple(M['ini']) or 100 <= p['comp'] <= 110 or p['comp'] == 56:
+        if tuple(p['data']) < tuple(M['ini']) or p['comp'] in __import__('competicoes').NAO_OFICIAL:
             continue
         nosso1 = p['time1'] == M['ti']
         linhas, sofreu = (p['linhas1'], p['gols2']) if nosso1 else (p['linhas2'], p['gols1'])
@@ -1789,7 +1803,7 @@ def obrigacao_vencer(M, rnd):
 def fome_titulos(M, rnd):
     V = M.get('vit') or {}
     a = V.get('anterior')
-    oficiais = [p for p in M.get('jogos') or [] if tuple(p['data']) >= tuple(M['ini']) and not (100 <= p['comp'] <= 110 or p['comp'] == 56)]
+    oficiais = [p for p in M.get('jogos') or [] if tuple(p['data']) >= tuple(M['ini']) and p['comp'] not in __import__('competicoes').NAO_OFICIAL]
     if not V.get('obrigacao') or not a or len(oficiais) > 3:
         return None
     return {'id': 'fome_titulos', 'cat': 'clube', 'peso': 6, 'titulo': 'Ainda tem fome?', 'falas': [
@@ -2163,7 +2177,8 @@ def materias(car, r, d, snap, ctx=None, log=print, fase=None):
     ia = False
     try:
         import redator
-        ia = redator.reescrever_falas(ep, clube=r['time'], log=log)
+        import fase_temporada   # 23/10/2026: o tom da fase da temporada vai junto
+        ia = redator.reescrever_falas(ep, clube=r['time'], log=log, momento=fase_temporada.tom_ia(fase_temporada.de_mundo(M)))
     except Exception as e:  # noqa: BLE001
         log(f'aviso: redator do Bola na Mesa: {e}')
     temas = [b['titulo'] for b in ep['blocos'][1:-1]]
@@ -2252,3 +2267,5 @@ def vivo(dados, pulso, snap, fase, log=print):
 
 
 import pautas_momento  # noqa: E402,F401  12/10/2026: pautas do momento (registra em PAUTAS)
+import cenarios_temporada  # noqa: E402  23/10/2026: pautas por fase da temporada (início, meio, reta final, fim)
+cenarios_temporada.registrar_pautas(pauta)

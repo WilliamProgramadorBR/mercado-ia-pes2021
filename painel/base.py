@@ -25,7 +25,9 @@ VERSAO = '0.9.7'
 
 def _modulo_lua():
     for c in (os.path.join(TOOLS, 'sider', 'MercadoIA.lua'),
-              os.path.join(TOOLS, '..', 'eFootball PES 2021', 'mercado-ia-pes2021', 'sider', 'MercadoIA.lua')):
+              os.path.join(TOOLS, '..', 'eFootball PES 2021', 'mercado-ia-pes2021', 'sider', 'MercadoIA.lua'),
+              # 12/12/2026: o repositório morava na pasta do jogo antigo; com o GOGOSZ ULTIMATE 2027 sobrou a cópia do pacote
+              os.path.join(TOOLS, 'dist', 'MercadoIA', 'app', 'sider', 'MercadoIA.lua')):
         if os.path.isfile(c):
             return os.path.normpath(c)
     return os.path.join(TOOLS, 'sider', 'MercadoIA.lua')

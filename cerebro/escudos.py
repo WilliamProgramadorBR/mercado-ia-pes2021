@@ -116,7 +116,7 @@ def gerar(d, destino=ARQ):
     """d = data.dat do save. Grava historico/escudos.json e devolve o dicionário."""
     from save_ml import SaveML
     s = SaveML.__new__(SaveML)
-    s.path, s.d, s.base = None, bytearray(d), d.index(b'ARSENAL\x00')
+    s.path, s.d, s.base = None, bytearray(d), __import__('save_ml').base_times(d)
     salvos = []
     for i in range(1000):
         try:

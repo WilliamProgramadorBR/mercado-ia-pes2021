@@ -13,6 +13,8 @@ Este módulo:
        - jogo grande (Champions/Libertadores, final, clássico, briga do topo): sempre os melhores;
        - jogo menor (copa nacional, adversário bem mais fraco) e jogador de linha com 2+ jogos nos últimos 7 dias:
          descansa (no máximo 3 por jogo);
+       - ESTADUAL (12/12/2026, GOGOSZ 2027: Carioca, Paulista, Baiano): fase de grupos = jogo menor; mata-mata = normal;
+         clássico estadual = grande (classicos.py), como sempre;
      DIRETOR DE CAMPEONATO (disputa.py): time em disputa na liga (título, vagas, rebaixamento; pressão pelo momento
      da temporada e pela distância de pontos) = 'decisivo' (força máxima; na copa, poupa para a liga); time sem
      objetivo no fim da temporada = 'relax' (2 de linha descansam; nunca contra o usuário);
@@ -35,8 +37,19 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ARQ = os.path.join(HERE, 'historico', 'escalacao_ia.json')
 ALVO = 0x1413321FC
 ORIGINAL = bytes.fromhex('c785e40000000300' '0000')
-COPAS = {23, 24, 25, 26, 27, 28, 31, 53, 54, 55, 59, 68, 123, 124, 125, 142}
-GRANDES = {3, 4, 8, 9, 10, 1, 15, 16}          # Champions, Libertadores, Mundial, AFC
+import competicoes  # noqa: E402
+# 12/12/2026: do catálogo (competicoes.py), com as competições do GOGOSZ ULTIMATE 2027 (Copa do Nordeste, playoff da
+# EFL...). Antes a lista fixa deixava de fora até a Copa da Bélgica/Colômbia/China.
+COPAS = set(competicoes.COPAS)
+GRANDES = set(competicoes.GRANDES)          # Champions, Libertadores, Mundial (e Mundial de Clubes), AFC
+ESTADUAIS = set(competicoes.ESTADUAIS)      # Carioca, Paulista, Baiano...
+_MATA_MATA = (0x00, 0x10, 0x40, 0x50)       # +7 do registro: ida/volta do mata-mata (agendada ou jogada)
+
+
+def _estadual_decisivo(j):
+    """Fase final do estadual: ida/volta de mata-mata, fase marcada no id (bits 10+) ou id de fase seguinte (Carioca
+    224..226, Paulista 214, Baiano 277). Na fase de grupos/Taça o clube grande roda o elenco, como na vida real."""
+    return j.get('flag') in _MATA_MATA or bool(j.get('fase')) or competicoes.grupo(j['comp']) != j['comp']
 MAX_DESCANSOS = 3
 N_CLUBES = 625
 
@@ -66,27 +79,55 @@ def nova_sessao():
 
 
 # ---------------------------------------------------------------- patch do modo
+def _bate(x):
+    """10 bytes de 'mov dword ptr [rbp+0xE4], 3' (ou já 1)."""
+    return bool(x) and len(x) >= 10 and x[:6] == ORIGINAL[:6] and x[7:10] == ORIGINAL[7:10] and x[6] in (1, 3)
+
+
+def _achar_alvo(h, log=print):
+    """Endereço da instrução do modo. 12/12/2026: o PES2021.exe do GOGOSZ ULTIMATE 2027 é outro (sem versão, seção
+    .gzpad, Themida) e o código pode ter mudado de lugar. Primeiro o endereço conhecido; senão procura a instrução no
+    código do jogo (imagem 0x140000000..) e só aceita se ela aparecer UMA vez com 3 ou 1 — na dúvida não mexe."""
+    import re
+    import memoria as M
+    if _bate(M.ler(h, ALVO, 10)):
+        return ALVO
+    pad = re.compile(re.escape(ORIGINAL[:6]) + rb'[\x01\x03]' + re.escape(ORIGINAL[7:10]))
+    achados = []
+    for b, s in M.regioes(h):
+        if 0x140000000 <= b < 0x160000000 and s <= 256 * 2**20:
+            d = M.ler(h, b, s)
+            if d:
+                achados += [b + m.start() for m in pad.finditer(d)]
+    if len(achados) == 1:
+        log(f'técnico da IA: instrução do modo achada em {achados[0]:#x} (era {ALVO:#x} no PES2021.exe antigo)')
+        return achados[0]
+    log(f'técnico da IA: instrução do modo {"não encontrada" if not achados else f"ambígua ({len(achados)}: " + ", ".join(hex(a) for a in achados[:6]) + ")"}'
+        ' — patch NÃO aplicado (os clubes da IA podem escalar reservas nos jogos simulados)')
+    return None
+
+
 def patch(h, log=print):
     """Garante o modo 1 no código do jogo (memória). True se ativo."""
     import memoria as M
-    atual = M.ler(h, ALVO, 10)
-    if not atual or atual[:6] != ORIGINAL[:6] or atual[7:] != ORIGINAL[7:] or atual[6] not in (1, 3):
-        log(f'técnico da IA: código do jogo diferente do esperado em {ALVO:#x} — patch NÃO aplicado')
+    alvo = _achar_alvo(h, log)
+    if alvo is None:
         return False
+    atual = M.ler(h, alvo, 10)
     if atual[6] == 1:
         return True
     k = M.k32
     k.VirtualProtectEx.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint32, ctypes.POINTER(ctypes.c_uint32)]
     k.FlushInstructionCache.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t]
     velho = ctypes.c_uint32()
-    if not k.VirtualProtectEx(h, ALVO + 6, 1, 0x40, ctypes.byref(velho)):
+    if not k.VirtualProtectEx(h, alvo + 6, 1, 0x40, ctypes.byref(velho)):
         log('técnico da IA: sem permissão para o patch')
         return False
     n = ctypes.c_size_t()
-    k.WriteProcessMemory(h, ctypes.c_void_p(ALVO + 6), ctypes.create_string_buffer(b'\x01', 1), 1, ctypes.byref(n))
-    k.VirtualProtectEx(h, ALVO + 6, 1, velho.value, ctypes.byref(ctypes.c_uint32()))
-    k.FlushInstructionCache(h, ALVO, 10)
-    ok = M.ler(h, ALVO + 6, 1) == b'\x01'
+    k.WriteProcessMemory(h, ctypes.c_void_p(alvo + 6), ctypes.create_string_buffer(b'\x01', 1), 1, ctypes.byref(n))
+    k.VirtualProtectEx(h, alvo + 6, 1, velho.value, ctypes.byref(ctypes.c_uint32()))
+    k.FlushInstructionCache(h, alvo, 10)
+    ok = M.ler(h, alvo + 6, 1) == b'\x01'
     log('técnico da IA: patch do modo 1 aplicado na memória' if ok else 'técnico da IA: patch não conferiu')
     return ok
 
@@ -108,8 +149,10 @@ def _importancia(j, ti, forca, nomes, disp=None, user_ti=None):
         return 'decisivo'                      # está dando a vida: cada ponto conta
     if j['comp'] in GRANDES or classicos.nome(nomes.get(j['time1'], ''), nomes.get(j['time2'], '')):
         return 'grande'
-    if j['comp'] in COPAS and m.get('pressao', 0) >= 0.6:
-        return 'menor'                         # a liga está pegando fogo: copa vira prioridade 2
+    if (j['comp'] in COPAS or j['comp'] in ESTADUAIS) and m.get('pressao', 0) >= 0.6:
+        return 'menor'                         # a liga está pegando fogo: copa/estadual vira prioridade 2
+    if j['comp'] in ESTADUAIS:                 # 12/12/2026: estadual = fase inicial roda o elenco; mata-mata vale
+        return 'normal' if _estadual_decisivo(j) else 'menor'
     if liga and m.get('sem_objetivo') and adv != user_ti:
         return 'relax'                         # fim de temporada sem nada em jogo (nunca contra o usuário)
     dif = (forca.get(ti) or 75) - (forca.get(adv) or 75)
@@ -249,9 +292,10 @@ def _palpites(e, prox, teams, s, formas, user_ti):
 
 
 # ---------------------------------------------------------------- rodada
-def preparar(h, d, P, jogos, user_ti, b0, log=print, dias=4):
+def preparar(h, d, P, jogos, user_ti, b0, log=print, dias=4, mem=None):
     """Escreve as escalações dos clubes da IA que jogam nos próximos `dias` dias (uma vez por jogo).
-    jogos = registros do pulso (memória); d = save da última reunião; b0 = base dos blocos na memória."""
+    jogos = registros do pulso (memória); d = save da última reunião; b0 = base dos blocos na memória.
+    mem (12/12/2026) = ponte.Blocos: no GOGOSZ ULTIMATE a leitura e a escrita vão pela ponte no jogo (h = None)."""
     import ao_vivo as A
     import memoria as M
     from save_ml import SaveML
@@ -267,18 +311,42 @@ def preparar(h, d, P, jogos, user_ti, b0, log=print, dias=4):
     except Exception as ex:  # noqa: BLE001
         log(f'duelo: {ex}')
     s = SaveML.__new__(SaveML)
-    s.path, s.d, s.base = None, bytearray(d), d.index(b'ARSENAL\x00')
+    s.path, s.d, s.base = None, bytearray(d), __import__('save_ml').base_times(d)
     import selecoes
     n_cl = selecoes.primeira(s, N_CLUBES)   # 13/10/2026: onde começam as seleções, sem depender do idioma do patch
     lim = (dt.date(*hoje) + dt.timedelta(days=dias)).timetuple()[:3]
-    prox = [j for j in jogos if not j['jogado'] and hoje < tuple(j['data']) <= lim
+    # 12/12/2026: <= hoje também: no dia de jogo o jogo já marca como jogadas as partidas mais cedo do dia, e as que
+    # faltam (inclusive o adversário do usuário) ficavam sem escalação (Portuguesa-RJ x Nova Iguaçu, 18/01/2027)
+    prox = [j for j in jogos if not j['jogado'] and hoje <= tuple(j['data']) <= lim
             and j['time1'] < n_cl and j['time2'] < n_cl]
-    pend = []
-    for j in prox:
+    # 12/12/2026: só o PRÓXIMO jogo de cada time. O jogo guarda uma escalação por time, então escrever também o jogo
+    # seguinte apagava a do próximo (Madureira x Nova Iguaçu 13/02/2027: o 13/02 já estava 'feito' da sessão anterior e
+    # o 17/02 'menor' foi escrito por cima). E 'feito' só vale se a memória ainda tem aqueles titulares: ao carregar a
+    # carreira de novo a memória volta a ser a do save.
+    primeiro = {}
+    for j in sorted(prox, key=lambda x: tuple(x['data'])):
         for ti in (j['time1'], j['time2']):
-            chave = f'{dt.date(*j["data"])}|{ti}'
-            if ti != user_ti and chave not in e['feitos']:
-                pend.append((j, ti, chave))
+            if ti != user_ti and ti not in primeiro:
+                primeiro[ti] = j
+    ler_mem0 = mem.ler if mem is not None else (lambda rel, n: M.ler(h, b0 + rel, n))
+    pend = []
+    for ti, j in primeiro.items():
+        chave = f'{dt.date(*j["data"])}|{ti}'
+        if chave in e['feitos'] and e['feitos'][chave] != 'pulado':
+            reg = [x for x in e['titulares'].get(str(ti), []) if x['data'] == str(dt.date(*j['data']))]
+            o_esc = T.escalacao(d, ti)
+            if reg and o_esc is not None:
+                try:
+                    sq = [k[1] for k in s.squad(ti)]
+                    atual = ler_mem0(o_esc - T.BASE, 11) or b''
+                    xi = {sq[i] for i in atual if i < len(sq)}
+                    if xi != set(reg[-1]['pids']):
+                        log(f'técnico da IA: {s.name(ti).strip()} ({chave}) não está mais com a escalação escrita; escrevendo de novo')
+                        e['feitos'].pop(chave, None)
+                except Exception as ex:  # noqa: BLE001
+                    log(f'técnico da IA: conferência de {chave}: {ex}')
+        if chave not in e['feitos']:
+            pend.append((j, ti, chave))
     if not pend:
         return 0
     teams = _times(s, P, n_cl, d)
@@ -304,7 +372,8 @@ def preparar(h, d, P, jogos, user_ti, b0, log=print, dias=4):
         if not t or len(t.players) < 14 or o is None:
             e['feitos'][chave] = 'pulado'
             continue
-        if M.ler(h, b0 + (o - T.BASE) + 56, 2) != d[o + 56:o + 58]:
+        ler_mem = mem.ler if mem is not None else (lambda rel, n: M.ler(h, b0 + rel, n))
+        if ler_mem(o - T.BASE + 56, 2) != d[o + 56:o + 58]:
             continue                                       # memória não confere com o save: não arrisca
         data_jogo = dt.date(*j['data'])
         hist = e['titulares'].get(str(ti), [])
@@ -334,16 +403,25 @@ def preparar(h, d, P, jogos, user_ti, b0, log=print, dias=4):
                     lista, nomes_xi, desc = escalar(t, [q[1] for q in s.squad(ti)], jogos7, imp, semente=zlib.crc32(chave.encode()), max_desc=k)
             except Exception as ex:  # noqa: BLE001
                 log(f'duelo (rodízio): {ex}')
-        addr = b0 + (T.escalacao(d, ti) - T.BASE)
-        atual = M.ler(h, addr, 40)
+        rel = T.escalacao(d, ti) - T.BASE
+        atual = ler_mem(rel, 40)
         if bytes(lista) != atual:
-            A.escrever(h, addr, bytes(lista), atual)
+            if mem is not None:
+                mem.escrever(rel, bytes(lista), atual, chave)    # vai em lote para a ponte (ver o fim)
+            else:
+                A.escrever(h, b0 + rel, bytes(lista), atual)
         sq = [k[1] for k in s.squad(ti)]
         e['titulares'][str(ti)] = (hist + [{'data': str(data_jogo), 'pids': [sq[i] for i in lista[:11]]}])[-6:]
         m = disp.get(ti) or {}
         e['feitos'][chave] = (imp + (f' | {m["texto"]}' if imp == 'decisivo' else '') + motivo_poupar
                               + (f' | descansam {", ".join(desc)}' if desc else ''))
         feitos += 1
+    if mem is not None and mem.fila:   # 12/12/2026: escritas pela ponte no jogo; a que falhou volta a ser tentada
+        for chave, sit in mem.enviar():
+            if sit not in ('escrito', 'igual'):
+                e['feitos'].pop(chave, None)
+                feitos -= 1
+                log(f'técnico da IA: escalação {chave} não escrita ({sit})')
     try:   # palpites dos dois modelos para os jogos da IA desta janela (o placar do duelo, arena "simulados")
         _palpites(e, prox, teams, s, formas, user_ti)
     except Exception as ex:  # noqa: BLE001

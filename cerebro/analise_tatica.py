@@ -64,7 +64,7 @@ def gerar(s, d, ti, adv, P, J):
     fracos_deles += [p for p in problemas][:3]
     # nosso time: titulares reais (lista do bloco do usuário) e o momento de cada um
     sq = s.squad(ti)
-    u = carreira.BLOCO_USUARIO
+    u = carreira.pos_bloco_usuario(d)
     idx = [i for i in d[u:u + 11] if i < len(sq)]
     porK = {j['k']: j for j in J}
     meus = [porK[sq[i]] for i in idx if sq[i] in porK]

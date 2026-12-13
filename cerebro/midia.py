@@ -195,6 +195,11 @@ def fatos(r, car, hoje, apelido_novo=None, ecos=()):
         F += jornal_extra.fatos_mundo(car, hoje)
     except Exception as e:  # noqa: BLE001
         print('aviso: fatos do mundo fora das capas:', e)
+    try:   # 23/10/2026: a fase da temporada e a temperatura (cenarios_temporada.py)
+        import cenarios_temporada
+        F += cenarios_temporada.fato(car, hoje)
+    except Exception as e:  # noqa: BLE001
+        print('aviso: fase da temporada fora das capas:', e)
     return F
 
 
@@ -212,6 +217,9 @@ def _jogo_txt(g, time=None):
 def _manchete(f, tom, rnd):
     """(manchete, linha fina) do fato f no tom do jornal."""
     t = f['tipo']
+    if t == 'fase':
+        import cenarios_temporada
+        return cenarios_temporada.manchete(f, tom, rnd)
     if t in ('revelacao', 'bola_ouro', 'artilheiro_mundo', 'selecao', 'marco', 'rodada', 'data_fifa', 'rumor', 'obrigacao', 'renovacao', 'joia_base', 'premio_mundo'):
         import jornal_extra
         return jornal_extra.manchete(f, tom, rnd)
@@ -522,6 +530,9 @@ def capas(F, hoje, rnd, r=None, car=None):
 # ------------------------------------------------------------------ programa esportivo
 def _fala(pessoa, f, rnd):
     t = f['tipo']
+    if t == 'fase':
+        import cenarios_temporada
+        return cenarios_temporada.fala_programa(pessoa, f, rnd)
     nome = (f.get('j') or f.get('foco') or {}).get('nome', '')
     if pessoa == 'carlao':
         return rnd.choice({
@@ -852,6 +863,8 @@ def edicao(car, r, hoje, apelido_novo=None, ecos=()):
     try:   # redator com IA (opcional, cerebro/ia.json): só reescreve os textos, nunca os efeitos
         import redator
         contexto = '; '.join(f.get('tipo', '') for f in F[:8])
+        import fase_temporada   # 23/10/2026: fase e temperatura da temporada para o tom
+        contexto += ' ' + fase_temporada.tom_ia(next((f['ft'] for f in F if f['tipo'] == 'fase'), None))
         redator.reescrever(ed, CL.get('nome', ''), contexto)
     except Exception as e:  # noqa: BLE001
         print('aviso: redator IA indisponível:', e)

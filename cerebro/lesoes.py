@@ -22,7 +22,7 @@ import imprensa_db as db
 
 GRUPO = {'GK': 'gol', 'CB': 'zaga', 'LB': 'lateral', 'RB': 'lateral', 'DMF': 'meio', 'CMF': 'meio', 'AMF': 'meio',
          'LMF': 'meio', 'RMF': 'meio', 'LWF': 'ataque', 'RWF': 'ataque', 'SS': 'ataque', 'CF': 'ataque'}
-GRANDES = {3, 4, 8, 9, 10, 1, 15, 16}
+GRANDES = set(__import__('competicoes').GRANDES)
 
 
 def _d(x):

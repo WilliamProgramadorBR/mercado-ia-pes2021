@@ -58,9 +58,10 @@ ARQ_REDE = {'simulados': os.path.join(HERE, 'historico', 'rede_simulados.json'),
 ARQ_BUF = {'simulados': os.path.join(HERE, 'historico', 'rede_simulados_dados.json'),
            'usuario': os.path.join(HERE, 'historico', 'rede_usuario_v2_dados.json')}
 JANELA = 100
-COPAS = {23, 24, 25, 26, 27, 28, 31, 53, 54, 55, 59, 68, 123, 124, 125, 142}
-GRANDES = {3, 4, 8, 9, 10, 1, 15, 16}
-NAO_OFICIAL = set(range(100, 111)) | set(range(34, 47)) | {56}
+import competicoes  # noqa: E402  12/12/2026: catálogo único (competições do GOGOSZ 2027 incluídas)
+COPAS = set(competicoes.COPAS)
+GRANDES = set(competicoes.GRANDES)
+NAO_OFICIAL = set(competicoes.NAO_LIGA)
 TAGS = ['bloco_baixo', 'bloco_medio', 'linha_alta', 'contra_ataque', 'posse', 'pressao_na_frente', 'compacto',
         'ataque_pelos_lados', 'fecha_o_meio', 'inst_14', 'inst_13', 'inst_12']
 COEF = 0.065          # gols por ponto de diferença de nota (metade do +0,13 de saldo medido)

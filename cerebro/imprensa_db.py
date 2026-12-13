@@ -102,17 +102,19 @@ def gravar(carreira, m):
         return c.execute('SELECT id FROM materias WHERE chave = ?', (m['chave'],)).fetchone()[0]
 
 
-def ultimas(carreira, por_frente=None):
-    """{frente: [matérias, mais nova primeiro]} para a Central."""
+def ultimas(carreira, por_frente=None, desde=None):
+    """{frente: [matérias, mais nova primeiro]} para a Central. `desde` (data): só a temporada atual (23/10/2026,
+    virada.py); os prêmios ficam sempre, porque falam da temporada que acabou."""
     por_frente = por_frente or {'pre_jogo': 3, 'jogo_da_rodada': 3, 'pos_jogo': 12, 'temporada': 6, 'mercado': 6,
                                 'bola_na_mesa': 8, 'redes': 8, 'premios': 4, 'revelacao': 6, 'rodada': 6, 'selecoes': 4}
     out = {}
     if not os.path.exists(ARQ):
         return out
+    corte = data_txt(desde) if desde else '0000-00-00'
     with conectar() as c:
         for f, n in por_frente.items():
-            rows = c.execute('SELECT * FROM materias WHERE carreira = ? AND frente = ? ORDER BY data DESC, id DESC LIMIT ?',
-                             (carreira, f, n)).fetchall()
+            rows = c.execute('SELECT * FROM materias WHERE carreira = ? AND frente = ? AND data >= ? ORDER BY data DESC, id DESC LIMIT ?',
+                             (carreira, f, '0000-00-00' if f == 'premios' else corte, n)).fetchall()
             out[f] = [{'id': r['id'], 'frente': r['frente'], 'data': [int(x) for x in r['data'].split('-')],
                        'titulo': r['titulo'], 'linha_fina': r['linha_fina'], 'corpo': json.loads(r['corpo'] or '[]'),
                        'dados': json.loads(r['dados'] or '{}'), 'autor': r['autor'], 'ia': bool(r['ia'])} for r in rows]

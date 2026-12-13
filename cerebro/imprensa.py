@@ -55,7 +55,7 @@ def _contexto(car, r, d, snap):
     s = _SML.get(id(d))
     if s is None or len(s.d) != len(d):
         s = SaveML.__new__(SaveML)
-        s.path, s.d, s.base = None, bytearray(d), d.index(b'ARSENAL\x00')
+        s.path, s.d, s.base = None, bytearray(d), __import__('save_ml').base_times(d)
         _SML.clear()
         _SML[id(d)] = s
     try:
@@ -77,7 +77,7 @@ def _escalacao(ctx, idx, usuario=False):
     s = ctx['s']
     sq = s.squad(idx)
     if usuario:
-        u = carreira.BLOCO_USUARIO
+        u = carreira.pos_bloco_usuario(s.d)
         ordem, codes = list(s.d[u:u + 11]), list(s.d[u - s.PLANS_BEFORE:u - s.PLANS_BEFORE + 11])
     else:
         ordem, codes = s.lineup(idx)[:11], s.formation(idx)
@@ -752,7 +752,10 @@ def pos_jogo_vivo(dados, pulso, aux, snap, log=print):
         return None
     try:
         import redator
-        redator.reescrever_materias([m], clube=dados.get('time', ''), log=log)
+        import fase_temporada   # 23/10/2026: o tom da fase da temporada
+        momento = fase_temporada.tom_ia(fase_temporada.calcular(
+            {k: dados.get(k) for k in ('liga', 'diretoria', 'momento')} | {'ck': ck}, tuple(p['data'])))
+        redator.reescrever_materias([m], clube=dados.get('time', ''), log=log, momento=momento)
     except Exception as e:  # noqa: BLE001
         log(f'aviso: redator do pós-jogo ao vivo: {e}')
     m['autor'] = 'Redação · pós-jogo (ao vivo)'
@@ -804,7 +807,12 @@ def rodada(car, r, d, hoje, snap, prox_antigo=None, log=print):
     import bola_na_mesa
     import redator
     with ThreadPoolExecutor(max_workers=3) as ex:
-        f_red = ex.submit(redator.reescrever_materias, novas, clube=r['time'], log=log) if novas else None
+        try:   # 23/10/2026: fase e temperatura da temporada para o tom das matérias
+            import fase_temporada
+            momento = fase_temporada.tom_ia(fase_temporada.calcular(car, hoje))
+        except Exception:  # noqa: BLE001
+            momento = ''
+        f_red = ex.submit(redator.reescrever_materias, novas, clube=r['time'], log=log, momento=momento) if novas else None
         f_bnm = {fase: ex.submit(bola_na_mesa.materias, car, r, d, snap, ctx, log=log, fase=fase) for fase in ('pos', 'pre')}
         if f_red:
             try:

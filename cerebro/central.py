@@ -177,7 +177,7 @@ def estado_projetado(slot=None):
         acoes.projetar(d, _ler_json(ESTADO, {}))
         try:   # imprensa: matérias do banco (pré-jogo, 4 x 4, pós-jogo, temporada, mercado)
             import imprensa_db
-            d['imprensa'] = imprensa_db.ultimas(d.get('carreira')) if d.get('carreira') else {}
+            d['imprensa'] = imprensa_db.ultimas(d.get('carreira'), desde=(d.get('temporada') or {}).get('ini')) if d.get('carreira') else {}
             import legado
             d['hall'] = legado.hall(d.get('carreira')) if d.get('carreira') else None
         except Exception as e:  # noqa: BLE001
@@ -206,6 +206,12 @@ def estado_projetado(slot=None):
     d['ia_adversaria_resumo'] = ia.get('resumo')    # o que a IA já aprendeu sobre o usuário
     d['familiaridade'] = _familiaridade(d)          # entrosamento do elenco com o plano (números do jogo)
     d['desempenho'] = _desempenho(d)                # 20/10/2026: raio-x do time (tela Desempenho do clube)
+    try:   # 22/10/2026: IA dentro da partida (ia_partida.py): ao vivo e a última partida acompanhada
+        ip = _ler_json(os.path.join(HIST, 'ia_partida.json'), {}) or {}
+        d['ia_partida'] = {'ao_vivo': ip.get('ao_vivo'), 'ultima': (ip.get('partidas') or [None])[-1],
+                           'modo': _ler_json(os.path.join(HERE, 'automacao.json'), {}).get('ia_partida', 'observar')}
+    except Exception:  # noqa: BLE001
+        d['ia_partida'] = None
     try:   # 22/10/2026: autópsia dos últimos jogos (autopsia.py): por que deu diferente do previsto
         import autopsia
         d['autopsias'] = autopsia.recentes(5)
@@ -317,6 +323,7 @@ def misturar_pulso(d):
             d['liga']['classificacao'] = p['classificacao']
     if p.get('resultados_liga') and d.get('liga'):
         d['liga']['resultados'] = p['resultados_liga']
+        d['liga']['pre_temporada'] = False   # 23/10/2026: a liga já começou (o pulso só manda jogos desta temporada)
     if p.get('orcamento') is not None and d.get('diretoria') is not None:
         d['diretoria']['orcamento_atual'] = p['orcamento']
     pj, pr = d.get('proximo_jogo') or {}, p.get('proximo')
@@ -598,32 +605,33 @@ def _proximo_valido(p, pr):
     return tuple(dj[:3]) >= tuple(hoje[:3]) and 0 <= dj[0] - hoje[0] <= 1
 
 
-def _preparar_adversario(slot, pr):
+def _preparar_adversario(slot, pr, mem=None):
     """12/10/2026: o técnico da IA prepara o próximo adversário (ia_adversaria.py): escreve o plano de jogo dele na
-    memória e devolve o anterior ao plano original. Desliga com "ia_adversaria": false no automacao.json."""
+    memória e devolve o anterior ao plano original. Desliga com "ia_adversaria": false no automacao.json.
+    mem (12/12/2026) = ponte.Blocos: no GOGOSZ ULTIMATE vai pela ponte no jogo (_tecnico_pela_ponte)."""
     try:
         if _ler_json(os.path.join(HERE, 'automacao.json'), {}).get('ia_adversaria', True) is False:
-            return
+            return True   # nada a fazer (não é falha: não repete)
         import glob
         import carreira
         import ia_adversaria
         from save_ml import SaveML
         dados = estado_projetado(slot)
         if dados.get('laboratorio'):
-            return
+            return True   # nada a fazer (não é falha: não repete)
         decs = glob.glob(os.path.join(HERE, '..', 'save_work', 'vestiario_*', 'dec', 'data.dat'))
         if not decs:
-            return
+            return True   # nada a fazer (não é falha: não repete)
         d = open(max(decs, key=os.path.getmtime), 'rb').read()
         _, nome = carreira.time_do_usuario(d)
         if nome not in (pr['casa'], pr['fora']):   # o save da última reunião é de outra carreira
-            return
+            return True   # nada a fazer (não é falha: não repete)
         adv = pr['fora'] if pr['casa'] == nome else pr['casa']
         s = SaveML.__new__(SaveML)
-        s.path, s.d, s.base = None, bytearray(d), d.index(b'ARSENAL\x00')
-        ti = s.find_team(adv)
+        s.path, s.d, s.base = None, bytearray(d), __import__('save_ml').base_times(d)
+        ti = pr.get('ti_adv') if pr.get('ti_adv') is not None else s.find_team(adv)
         if ti is None:
-            return
+            return True   # nada a fazer (não é falha: não repete)
         import dados as _dados
         import olheiro
         try:
@@ -646,7 +654,7 @@ def _preparar_adversario(slot, pr):
                     if (x.get('data') or []) > (pr.get('data') or []) and nome in (x.get('casa'), x.get('fora'))), None)
         ti_seg = s.find_team(seg['fora'] if seg['casa'] == nome else seg['casa']) if seg else None
         ia_adversaria.preparar(d, ti, adv, ctx, olho=olho, P=P, resultados=dados.get('ultimos_jogos'),
-                               escrever_de_verdade=True, log=log, manter={ti_seg} if ti_seg is not None else ())
+                               escrever_de_verdade=True, log=log, manter={ti_seg} if ti_seg is not None else (), mem=mem)
         if ti_seg is not None and ti_seg != ti:
             adv2 = seg['fora'] if seg['casa'] == nome else seg['casa']
             pr2 = {'data': seg['data'], 'casa': seg['casa'], 'fora': seg['fora'], 'comp': None}
@@ -658,9 +666,70 @@ def _preparar_adversario(slot, pr):
             except Exception as e:  # noqa: BLE001
                 print('aviso: ficha do jogo seguinte:', e, flush=True)
             ia_adversaria.preparar(d, ti_seg, adv2, ctx2, olho=olho, P=P, resultados=None, escrever_de_verdade=True,
-                                   log=log, manter={ti}, antecedencia=True)
+                                   log=log, manter={ti}, antecedencia=True, mem=mem)
+        return True
     except Exception as e:  # noqa: BLE001 - nunca derruba a Central
         print('aviso: IA adversária:', e, flush=True)
+        return False
+
+
+def _tecnico_pela_ponte(sessao, glob):
+    """12/12/2026: o rodízio do técnico da IA no GOGOSZ ULTIMATE, pela PONTE NO JOGO (MercadoPonte.dll): os jogos e a
+    tabela de blocos vêm de dentro do jogo e as escalações voltam para lá; a decisão é a mesma (escalacao_ia.preparar).
+    A leitura dos jogos varre a memória (~2 s, dentro do jogo): no máximo a cada 60 s; só escreve quando há jogo novo."""
+    import carreira
+    import escalacao_ia
+    import ponte
+    import pulso
+    import tatica_save as T
+    if not ponte.viva() or time.time() - sessao.get('ponte_quando', 0) < 60:
+        return
+    sessao['ponte_quando'] = time.time()
+    log = lambda m: print(time.strftime('%H:%M:%S'), m, flush=True)
+    decs = glob.glob(os.path.join(HERE, '..', 'save_work', 'vestiario_*', 'dec', 'data.dat'))
+    if not decs:
+        return                                     # ainda sem reunião desta carreira (o vigia cria depois do 1º save)
+    with open(max(decs, key=os.path.getmtime), 'rb') as f:
+        d = f.read()
+    user_ti, nome = carreira.time_do_usuario(d)
+    c = escolher()
+    if c and nome != (_ler_json(c['arquivo'], {}).get('time') or '').upper():
+        return                                     # o save da última reunião é de outra carreira
+    vistos, jogos = set(), []
+    for j in pulso._jogos_da_regiao(ponte.jogos()):   # a memória pode ter cópias do mesmo registro: uma vez só
+        k = (tuple(j['data']), j['comp'], j.get('fase'), j['rodada'], j['time1'], j['time2'], j['flag'], j['gols1'], j['gols2'])
+        if k not in vistos:
+            vistos.add(k)
+            jogos.append(j)
+    hoje = max((tuple(j['data']) for j in jogos if j['jogado']), default=None)
+    if not hoje:
+        return
+    # 12/12/2026: IA ADVERSÁRIA pela ponte. O gatilho antigo (o "próximo jogo" do pulso ao vivo) lê a memória de fora e
+    # não existe no GOGOSZ: o próximo jogo do usuário sai dos mesmos registros que a ponte acabou de ler.
+    meu = min((j for j in jogos if not j['jogado'] and user_ti in (j['time1'], j['time2']) and tuple(j['data']) >= hoje),
+              key=lambda j: tuple(j['data']), default=None)
+    marca_adv = (tuple(meu['data']), meu['time1'], meu['time2']) if meu else None
+    novo_adv = bool(meu) and c is not None and sessao.get('ponte_adv') != marca_adv
+    if sessao.get('ponte_hoje') == hoje and time.time() - sessao.get('ponte_feito', 0) < 600 and not novo_adv:
+        return                                     # mesma data do jogo: nada novo para escalar
+    T.configurar(d)
+    o_ref = T.BASE + 200 * T.TAM
+    tab, b0 = ponte.blocos(200 * T.TAM + 56, d[o_ref + 56:o_ref + 96], T.N * T.TAM + 64)
+    if not os.path.exists(caminhos.SNAP):
+        ponte.foto(caminhos.SNAP, log)             # notas dos jogadores (o jogo recalcula ao carregar; não ficam no save)
+    mem = ponte.Blocos(tab, b0)
+    if novo_adv:
+        from save_ml import SaveML
+        s = SaveML.__new__(SaveML)
+        s.path, s.d, s.base = None, bytearray(d), __import__('save_ml').base_times(d)
+        adv_ti = meu['time2'] if meu['time1'] == user_ti else meu['time1']
+        pr = {'data': list(meu['data']), 'casa': s.name(meu['time1']).strip(), 'fora': s.name(meu['time2']).strip(),
+              'comp': meu['comp'], 'rodada': meu['rodada'], 'ti_adv': adv_ti}
+        log(f'IA adversária (pela ponte): próximo jogo {pr["casa"]} x {pr["fora"]} em {pr["data"][2]:02d}/{pr["data"][1]:02d}')
+        if _preparar_adversario(c['slot'], pr, mem=mem):
+            sessao['ponte_adv'] = marca_adv       # se falhar, tenta de novo na próxima volta (60 s)
+    escalacao_ia.preparar(None, d, _jogadores(), jogos, user_ti, b0, log=log, mem=mem)
+    sessao.update(ponte_hoje=hoje, ponte_feito=time.time())
 
 
 def _tecnico_ia_thread():
@@ -678,6 +747,19 @@ def _tecnico_ia_thread():
             pid = M.pid_do_jogo()
             if not pid:
                 sessao.update(pid=None, h=None, patch=False)
+                continue
+            if caminhos.memoria_externa_bloqueada():
+                # 12/12/2026: GOGOSZ ULTIMATE fecha o jogo se abrirmos o processo dele. O modo 1 do técnico é aplicado
+                # por DENTRO do jogo (MercadoIA.lua 1.4 -> mercado_tecnico.txt); aqui só mostramos o resultado.
+                try:
+                    with open(os.path.join(caminhos.GAME_DIR, 'mercado_tecnico.txt'), encoding='utf-8') as f:
+                        est = f.read().strip()
+                except OSError:
+                    est = 'sem resposta do MercadoIA.lua (módulo 1.4 instalado no Sider?)'
+                if sessao.get('lua') != (pid, est):
+                    sessao['lua'] = (pid, est)
+                    print(time.strftime('%H:%M:%S'), 'técnico da IA (pelo Sider):', est, flush=True)
+                _tecnico_pela_ponte(sessao, glob)
                 continue
             import ao_vivo as A
             import carreira
@@ -737,6 +819,39 @@ def _jogadores():
     return _JOG['P']
 
 
+def _ia_partida_thread():
+    """22/10/2026: IA DENTRO DA PARTIDA (ia_partida.py). Modo em automacao.json, "ia_partida": "observar" (padrão:
+    decide e registra sem escrever), "ativo" (escreve na ficha da partida) ou false. Fora de partida: uma checagem leve
+    da ficha a cada 10 s; o relógio só é procurado quando aparece um confronto NOVO."""
+    import glob
+    import carreira
+    import ia_partida
+    import memoria
+    vistas, cache = set(), {}
+    while True:
+        try:
+            modo = _ler_json(os.path.join(HERE, 'automacao.json'), {}).get('ia_partida', 'observar')
+            if modo in (False, 'desligado') or not memoria.pid_do_jogo():
+                vistas.clear()
+                time.sleep(15)
+                continue
+            decs = glob.glob(os.path.join(HERE, '..', 'save_work', 'vestiario_*', 'dec', 'data.dat'))
+            if not decs:
+                time.sleep(30)
+                continue
+            f = max(decs, key=os.path.getmtime)
+            if cache.get('f') != (f, os.path.getmtime(f)):
+                with open(f, 'rb') as fh:
+                    d = fh.read()
+                cache.update(f=(f, os.path.getmtime(f)), d=d, tecnico=carreira.bloco_usuario(d)[1])
+            res = ia_partida.acompanhar(modo, cache['tecnico'], cache['d'], log=lambda m: print(time.strftime('%H:%M:%S'), m, flush=True),
+                                        ja_vistas=vistas)
+            time.sleep(10 if res is None else 5)
+        except Exception as e:  # noqa: BLE001
+            print('aviso: IA na partida:', e, flush=True)
+            time.sleep(30)
+
+
 def _imprensa_viva_thread():
     """Pós-jogo ao vivo: quando o pulso mostra um jogo novo nosso, escreve a matéria sem esperar o save/reunião."""
     import imprensa
@@ -775,10 +890,8 @@ _VIGIA_REINICIO = {'quando': 0, 'n': 0}
 
 
 def _jogo_aberto():
-    import subprocess
-    r = subprocess.run(['tasklist', '/FI', 'IMAGENAME eq PES2021.exe', '/NH'], capture_output=True, text=True,
-                       creationflags=0x08000000)   # sem janela
-    return 'PES2021.exe' in r.stdout
+    import memoria as _m
+    return _m.pid_do_jogo() is not None   # 12/12/2026: sem tasklist
 
 
 def _reiniciar_vigia():
@@ -830,6 +943,7 @@ def main():
         threading.Thread(target=_imprensa_viva_thread, daemon=True).start()
         threading.Thread(target=_guarda_vigia_thread, daemon=True).start()
         threading.Thread(target=_tecnico_ia_thread, daemon=True).start()
+        threading.Thread(target=_ia_partida_thread, daemon=True).start()
     socketserver.ThreadingTCPServer.allow_reuse_address = True
     socketserver.ThreadingTCPServer.daemon_threads = True   # conexões de eventos não seguram o fechamento
     import central_rede

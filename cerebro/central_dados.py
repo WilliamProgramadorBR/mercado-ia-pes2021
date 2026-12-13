@@ -62,6 +62,12 @@ def _numeros(e):
             'desarmes': e['desarmes'], 'interceptacoes': e['interceptacoes']}
 
 
+def _temporada(r):
+    import temporada
+    ini = temporada.ini_de(tuple(r['hoje']))
+    return {'ini': list(ini), 'rotulo': temporada.rotulo(ini), 'chave': temporada.chave(ini)}
+
+
 def exportar(r, car=None, noticias_rodada=None, setas=None):
     """r = resultado de vestiario.analisar(); car = memória da carreira (aplicar_vestiario); setas = {nome: (base, alvo)}."""
     car = car or {}
@@ -140,6 +146,7 @@ def exportar(r, car=None, noticias_rodada=None, setas=None):
         'promessas_fechadas': [p for p in car.get('promessas', []) if p.get('status') != 'aberta'][-10:],
         'diretoria': car.get('diretoria'),
         'insatisfeitos_fora': car.get('insatisfeitos_fora', []),
+        'temporada': _temporada(r),   # 23/10/2026: a Central só mostra o que é desta temporada (virada.py)
     }
     try:   # para o pulso ao vivo (pulso.py): nomes dos times e times da liga, sem precisar abrir o save
         nomes = r.get('_nomes_time')
@@ -152,7 +159,7 @@ def exportar(r, car=None, noticias_rodada=None, setas=None):
             if meus:
                 import collections as _c
                 comp = _c.Counter(p['comp'] for p in meus[-40:]).most_common(1)[0][0]
-            aux = {'ti': r['ti'], 'comp_liga': comp, 'nomes': [nomes(i) for i in range(730)]}
+            aux = {'ti': r['ti'], 'comp_liga': comp, 'nomes': [nomes(i) for i in range(__import__('tatica_save').N - 1)]}   # 12/12/2026: 1680 no GOGOSZ
             with open(os.path.join(os.path.dirname(arquivo(dados['slot'])), f'pulso_aux_{dados["slot"]}.json'), 'w', encoding='utf-8') as f:
                 _j.dump(aux, f, ensure_ascii=False)
     except Exception:  # noqa: BLE001

@@ -54,7 +54,8 @@ def xi_usuario(d, s, ti):
     """Chaves (registro, id) dos 11 da escalação do usuário (bloco 730: a ordem exata da formação dele)."""
     import tatica_save as T
     sq = s.squad(ti)
-    o = T.BASE + 730 * T.TAM
+    T.configurar(d)
+    o = T.BASE + (T.N - 1) * T.TAM   # 12/12/2026: último bloco (730 no jogo original, 1680 no GOGOSZ)
     return [tuple(sq[i]) for i in d[o:o + 11] if i != 0xFF and i < len(sq)]
 
 

@@ -382,6 +382,15 @@ def main():
     r = V.analisar(d, snap, efeitos(car))
     J = r['J']
     rnd = random.Random(f'{ck}|{hoje}')
+    try:   # 23/10/2026: virada de temporada em TODA reunião (o save pode repetir a data e não ser "rodada nova")
+        import partidas_save as _ps0
+        import temporada as _t0
+        import virada
+        r['agenda'] = _ps0.agenda(d)
+        _t0.definir(r)
+        virada.conferir(car, hoje, _t0.ATUAL['ini'])
+    except Exception as e:  # noqa: BLE001
+        print('aviso: virada de temporada não conferida:', e)
 
     # notícias: conflitos que ainda não saíram na mídia (1 de salário por rodada, 1 por jogador)
     if nova_rodada:
@@ -449,7 +458,7 @@ def main():
         # diretoria / presidente (metas, confiança, reuniões) — não grava no save
         try:
             sml = SaveML.__new__(SaveML)
-            sml.path, sml.d, sml.base = None, bytearray(d), d.index(b'ARSENAL' + bytes(1))
+            sml.path, sml.d, sml.base = None, bytearray(d), __import__('save_ml').base_times(d)
             n_dir, dir_resp_usada = diretoria.rodada(car, d, sml, r, snap, hoje)
             noticias += n_dir
             noticias += espelhar_diretoria_nativa(car, d, hoje)
@@ -471,7 +480,7 @@ def main():
         try:
             noticias += compromissos.verificar(car, r, hoje)
             sml_e = SaveML.__new__(SaveML)
-            sml_e.path, sml_e.d, sml_e.base = None, bytearray(d), d.index(b'ARSENAL' + bytes(1))
+            sml_e.path, sml_e.d, sml_e.base = None, bytearray(d), __import__('save_ml').base_times(d)
             noticias += exigencias.verificar(car, d, sml_e, r['ti'], r, hoje)
             # pedido de exigência sem resposta por 14 dias: fica para depois (o jogador fica um pouco chateado)
             vivos = []
@@ -588,7 +597,7 @@ def main():
                          + [dict(p, jogado=False, gols1=0, gols2=0) for p in r.get('agenda') or []])
             mp = proximo_jogo._disputas(d, todas, hoje)
             sv = SaveML.__new__(SaveML)
-            sv.path, sv.d, sv.base = None, bytearray(d), d.index(b'ARSENAL\x00')
+            sv.path, sv.d, sv.base = None, bytearray(d), __import__('save_ml').base_times(d)
             car['corrida'] = disputa.corrida(mp, r['ti'], lambda t: clube.nome_time(sv.name(t).strip()), jogos_dsp, hoje)
         except Exception as e:  # noqa: BLE001
             print('aviso: corrida da liga não calculada:', e)
@@ -895,7 +904,7 @@ def main():
         import potencial as _po
         import vestiario_ia as _vi
         sml2 = SaveML.__new__(SaveML)
-        sml2.path, sml2.d, sml2.base = None, bytearray(d), d.index(b'ARSENAL' + bytes(1))
+        sml2.path, sml2.d, sml2.base = None, bytearray(d), __import__('save_ml').base_times(d)
         _times = _ap.build_teams(sml2, dados.load_players(snap), 800)
         _ins = _vi.insatisfeitos(d, _times, _me.best_rating, r['ti'], excluir=_po.national_team_names())
         car['insatisfeitos_fora'] = sorted(

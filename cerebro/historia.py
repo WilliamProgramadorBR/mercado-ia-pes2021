@@ -19,7 +19,7 @@ import json
 
 import imprensa_db as db
 
-NAO_OFICIAL = set(range(100, 111)) | {56}
+NAO_OFICIAL = set(__import__('competicoes').NAO_OFICIAL)  # 12/12/2026: catálogo
 LIMIARES = {'gols': (50, 100, 150, 200, 250, 300, 400, 500), 'jogos': (100, 200, 300, 400, 500, 600),
             'assist': (50, 100, 150, 200, 250)}
 NOME_METRICA = {'gols': 'gols', 'jogos': 'jogos', 'assist': 'assistências'}
